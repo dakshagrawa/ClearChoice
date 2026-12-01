@@ -9,7 +9,7 @@ const SECURITY_CODE = /\b(?:cvv2?|cvc|security[\s-]*code)\b\s*(?:[:#-]\s*)?\d{3,
 // Only explicit labels plus delimiters are in scope. Inspect one complete,
 // bounded identifier-like value, not an arbitrary span of visible prose.
 function hasLabeledPrivateValue(text: string): boolean {
-  const labels = /\b(?:account\s+number|access\s+token)\s*[:=#]/gi;
+  const labels = /\b(?:account\s+number|access\s+token|password|license\s+code)\s*[:=#]/gi;
   const word = (c: string) => /^[a-z0-9]$/i.test(c);
   const part = (c: string) => /^[a-z0-9_+\/=\-]$/i.test(c);
   const space = (c: string) => /^\s$/.test(c);

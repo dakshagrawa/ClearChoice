@@ -165,3 +165,62 @@ it('T04 regression: legacy builder screens complete recurring detector provenanc
   expect(clean).toHaveLength(1);
   expect((await buildFindingBatch(clean, requestId)).findings).toHaveLength(1);
 });
+
+it.each([
+  ['password colon', 'Password: violet-token.'],
+  ['password equals', 'PASSWORD=violet-token;'],
+  ['license hash', 'License Code#violet-token!'],
+  ['license quoted', 'license   code: “violet-token”.'],
+])('A1 rejects %s through the detector and both builders', async (_name, suffix) => {
+  document.body.innerHTML = '<main><aside>Order summary — Subtotal: $24</aside><section></section><button>Place order</button></main>';
+  document.querySelector('section')!.textContent = `Membership renews automatically for $12 per month. ${suffix}`;
+  const findings = detectRecurringCharges(document.body);
+  expect(findings).toHaveLength(0);
+  const v2 = await buildFindingBatchWithSources(findings, requestId);
+  const v3 = await buildLiveFindingBatchWithSources(findings, requestId);
+  expect([v2.batch.findings.length, v2.eligibleFindings.length, v3.batch.findings.length, v3.eligibleFindings.length]).toEqual([0, 0, 0, 0]);
+});
+
+it.each([
+  ['plain', 'Membership renews automatically for $12 per month.'],
+  ['similar prose', 'Membership renews automatically for $12 per month. Password guidance and license code guidance are available.'],
+])('A1 retains clean %s checkout in both builders', async (_name, text) => {
+  document.body.innerHTML = '<main><aside>Order summary — Subtotal: $24</aside><section></section><button>Place order</button></main>';
+  document.querySelector('section')!.textContent = text;
+  const findings = detectRecurringCharges(document.body);
+  expect(findings).toHaveLength(1);
+  const v2 = await buildFindingBatchWithSources(findings, requestId);
+  const v3 = await buildLiveFindingBatchWithSources(findings, requestId);
+  expect([v2.batch.findings.length, v2.eligibleFindings.length, v3.batch.findings.length, v3.eligibleFindings.length]).toEqual([1, 1, 1, 1]);
+});
+
+it('A1 keeps monetary slash evidence live in v3 and out of retained v2 history', async () => {
+  document.body.innerHTML = '<main><aside>Order summary — Subtotal: $24</aside><section>Membership renews automatically for $12/mo.</section><button>Place order</button></main>';
+  const findings = detectRecurringCharges(document.body);
+  expect(findings).toHaveLength(1);
+  expect((await buildFindingBatchWithSources(findings, requestId)).batch.findings).toHaveLength(0);
+  const { batch } = await buildLiveFindingBatchWithSources(findings, requestId);
+  expect(batch.findings).toHaveLength(1);
+  const { partitionLiveBatch } = await import('../shared/live-findings');
+  expect(partitionLiveBatch(batch)).toEqual({ retained: [], pageOnlyIndices: [0] });
+});
+
+it.each(['Password', 'License Code'])('A1 screens complete injected provenance beyond the excerpt for %s', async (label) => {
+  const finding = recordSources(makeFinding(
+    'recurring-charge', 'price-cadence', 'notice', 'Possible recurring charge',
+    'Check before continuing', 'Plan costs $12 per month.', 'section',
+  ), [`Plan costs $12 per month. ${'ordinary words '.repeat(20)}${label}: violet-token.`]);
+  const v2 = await buildFindingBatchWithSources([finding], requestId);
+  const v3 = await buildLiveFindingBatchWithSources([finding], requestId);
+  expect([v2.batch.findings.length, v2.eligibleFindings.length, v3.batch.findings.length, v3.eligibleFindings.length]).toEqual([0, 0, 0, 0]);
+});
+
+it('A1 screens bounded raw detector provenance across inline nodes', async () => {
+  document.body.innerHTML = '<main><aside>Order summary — Subtotal: $24</aside><section>Membership renews automatically for $12 per month. Pass<b>word</b>: violet-token.</section><button>Place order</button></main>';
+  const findings = detectRecurringCharges(document.body);
+  expect(findings).toHaveLength(1);
+  expect(findingSources(findings[0])?.length).toBe(1);
+  const v2 = await buildFindingBatchWithSources(findings, requestId);
+  const v3 = await buildLiveFindingBatchWithSources(findings, requestId);
+  expect([v2.batch.findings.length, v2.eligibleFindings.length, v3.batch.findings.length, v3.eligibleFindings.length]).toEqual([0, 0, 0, 0]);
+});
