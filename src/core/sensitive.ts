@@ -11,7 +11,7 @@ const SECURITY_CODE = /\b(?:cvv2?|cvc|security[\s-]*code)\b\s*(?:[:#-]\s*)?\d{3,
 function hasLabeledPrivateValue(text: string): boolean {
   const labels = /\b(?:account\s+number|access\s+token|password|license\s+code)\s*[:=#]/gi;
   const word = (c: string) => /^[a-z0-9]$/i.test(c);
-  const part = (c: string) => /^[a-z0-9_+\/=\-]$/i.test(c);
+  const part = (c: string) => /^[a-z0-9_+/=-]$/i.test(c);
   const space = (c: string) => /^\s$/.test(c);
   const terminal = (c: string) => /^[.,;:!?\])}]$/.test(c);
   const quotes: Record<string, string> = { '"': '"', "'": "'", '“': '”', '‘': '’' };
