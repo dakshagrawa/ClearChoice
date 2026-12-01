@@ -1,8 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Subscription } from '../shared/models';
 
-async function install() {
-  const data: Record<string, unknown> = { version: 1, subscriptions: [], reviewHistory: [], receipts: [], retentionPolicy: 'never' };
+async function install(global: 'unset' | 'off' = 'unset') {
+  const data: Record<string, unknown> = { version: 1, subscriptions: [], reviewHistory: [], receipts: [], retentionPolicy: 'never', grantState: { version: 2, global, futureSites: 'ask', generation: 1, sites: {}, grants: {} } };
   const set = vi.fn(async (value: Record<string, unknown>) => { Object.assign(data, structuredClone(value)); });
   const get = vi.fn(async () => structuredClone(data));
   let listener: (message: unknown, sender: chrome.runtime.MessageSender, reply: (value: unknown) => void) => boolean;
@@ -11,7 +11,7 @@ async function install() {
   }));
   const event = { addListener: vi.fn() };
   vi.stubGlobal('chrome', {
-    runtime: { id: 'extension', sendMessage, onMessage: { addListener: (fn: typeof listener) => { listener = fn; } } },
+    runtime: { id: 'extension', sendMessage, onConnect: event, onMessage: { addListener: (fn: typeof listener) => { listener = fn; } } },
     storage: { local: { get, set, setAccessLevel: vi.fn().mockResolvedValue(undefined) }, session: { setAccessLevel: vi.fn().mockResolvedValue(undefined) } },
     tabs: { query: vi.fn().mockResolvedValue([]), onUpdated: event, onRemoved: event, onActivated: event },
     action: { setBadgeText: vi.fn().mockResolvedValue(undefined) },
@@ -47,6 +47,30 @@ function click(root: HTMLElement, action: string) { root.querySelector<HTMLButto
 function submit(root: HTMLElement) { root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); }
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ''; });
+it('keeps saved subscription create, edit and delete available in the real popup while Global Off', async () => {
+  const { data } = await install('off');
+  const timestamp = new Date().toISOString();
+  data.reviewHistory = [{ id: 'f_off', origin: 'https://merchant.test', kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Monthly plan $10.00', opaqueFingerprint: 'a'.repeat(64), ordinal: 1, firstSeen: timestamp, latestSeen: timestamp, status: 'needs-review' }];
+  document.body.innerHTML = '<div id="app"></div>';
+  await import('./main');
+  await vi.waitFor(() => expect(document.querySelector('[data-policy-status]')?.textContent).toContain('Global Off'));
+  const root = document.querySelector<HTMLElement>('[aria-label="Subscriptions"]')!;
+  await vi.waitFor(() => expect(root.querySelector('[data-subscription-list]')?.getAttribute('aria-busy')).toBe('false'));
+  click(root, 'add'); fill(root); submit(root);
+  await vi.waitFor(() => expect(root.textContent).toContain('Subscription saved locally.'));
+  click(root, 'edit'); value(root, 'merchant', 'Edited'); submit(root);
+  await vi.waitFor(() => expect((data.subscriptions as Subscription[])[0]?.merchant).toBe('Edited'));
+  click(root, 'delete'); click(root, 'confirm-delete');
+  await vi.waitFor(() => expect(root.textContent).toContain('Subscription deleted locally.'));
+  expect(data.subscriptions).toEqual([]);
+  const mark = document.querySelector<HTMLButtonElement>('[data-action="review-mark"]')!;
+  await vi.waitFor(() => expect(mark.disabled).toBe(false)); mark.click();
+  await vi.waitFor(() => expect(document.querySelector('[data-review-id]')?.textContent).toContain('Reviewed'));
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  document.querySelector<HTMLButtonElement>('[data-action="review-delete"]')!.click();
+  await vi.waitFor(() => expect(data.reviewHistory).toEqual([]));
+  expect(document.querySelector<HTMLButtonElement>('[data-action="analyze"]')!.disabled).toBe(true);
+});
 
 it.each(['https://netflix.com', 'https://spotify.com', 'https://unknown.test', 'https://netflix.com.evil.test', undefined])('reveals help only after click using retained origin %s, never merchant guesses', async (origin) => {
   const { data, sendMessage } = await install();
@@ -520,7 +544,7 @@ it.each([
   for (const frame of frames.splice(0)) frame(0);
   expect(geometry).toHaveBeenCalledOnce();
   expect(scroll).toHaveBeenCalledTimes(reveal ? 1 : 0);
-  if (reveal) expect(scroll).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+  if (reveal) expect(scroll).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   expect(document.activeElement).toBe(notes); expect(notes.value).toBe('Family plan');
   expect(root.textContent).toContain('Do not enter payment or account details.');
 });

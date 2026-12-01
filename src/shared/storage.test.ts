@@ -1,6 +1,7 @@
+import { createDefaultConsentPolicy, prepareLegacyConsentMigration } from './consent-policy';
 import { beforeEach, expect, it, vi } from 'vitest';
 
-import { getDismissed, setDismissed, loadLocalState, saveConfirmedSubscriptions, loadGrantState, saveGrantState, isGrantOrigin } from './storage';
+import { getDismissed, setDismissed, loadLocalState, saveConfirmedSubscriptions, loadGrantState, saveGrantState, migrateGrantState, isGrantOrigin } from './storage';
 
 const manual = {
   id: 'sub-1', merchant: 'Example Market', amount: '12.50', currency: 'USD', cadence: 'monthly' as const,
@@ -40,12 +41,25 @@ it('isolates grant state from review storage and rejects unsafe origins', async 
   const data: Record<string, unknown> = {};
   get.mockImplementation(async () => ({ ...data }));
   set.mockImplementation(async (value) => { Object.assign(data, value); });
-  expect(await loadGrantState()).toEqual({ version: 1, sites: {} });
-  await saveGrantState({ version: 1, sites: { 'https://a.test': { enabled: false, generation: 2 } } });
-  expect(data).toEqual({ grantState: { version: 1, sites: { 'https://a.test': { enabled: false, generation: 2 } } } });
-  for (const unsafe of ['http://a.test', 'https://a.test/', 'https://a.test/checkout', 'https://a.test?q=x', 'https://a.test#x', 'https://*.test', 'https://127.0.0.1']) {
+  expect(await migrateGrantState()).toEqual(createDefaultConsentPolicy());
+  await saveGrantState(prepareLegacyConsentMigration({ version: 1, sites: { 'https://a.test': { enabled: false, generation: 2 } } }));
+  expect(data).toEqual({ grantState: prepareLegacyConsentMigration({ version: 1, sites: { 'https://a.test': { enabled: false, generation: 2 } } }) });
+  for (const unsafe of ['file:///checkout', 'https://a.test/', 'https://a.test/checkout', 'https://a.test?q=x', 'https://a.test#x', 'https://*.test', 'http://127.1']) {
     expect(isGrantOrigin(unsafe)).toBe(false);
   }
+});
+
+it.each(['http://ordinary.test:8080', 'http://localhost:8080', 'http://127.0.0.1:8080', 'http://[::1]:8080', 'https://xn--bcher-kva.example', 'https://intranet'])('round-trips only explicitly saved origin grants without rewriting older data: %s', async (origin) => {
+  const data: Record<string, unknown> = { grantState: { version: 1, sites: { 'https://old.test': { enabled: false, generation: 7 } } }, historySentinel: 'untouched' };
+  get.mockImplementation(async () => structuredClone(data));
+  set.mockImplementation(async (value) => { Object.assign(data, structuredClone(value)); });
+  const previous = await migrateGrantState();
+  set.mockClear();
+  await saveGrantState({ ...previous, grants: { ...previous.grants, [origin]: { enabled: false, generation: 1 } } });
+  expect(await loadGrantState()).toEqual({ ...previous, grants: { ...previous.grants, [origin]: { enabled: false, generation: 1 } } });
+  expect(data.historySentinel).toBe('untouched');
+  expect(set).toHaveBeenCalledTimes(1);
+  expect(Object.keys(set.mock.calls[0][0])).toEqual(['grantState']);
 });
 
 it('reads only the local dismissed flag', async () => {
@@ -130,7 +144,7 @@ it('surfaces local storage errors', async () => {
 
 it('reads legacy completed and exact provisional grant records without migration writes', async () => {
   for (const grant of [{ enabled: true, generation: 1 }, { enabled: false, generation: 2 }, { enabled: true, generation: 3, provisional: true }]) {
-    const grantState = { version: 1, sites: { 'https://a.test': grant } };
+    const grantState = { ...createDefaultConsentPolicy(), grants: { 'https://a.test': grant } };
     get.mockResolvedValue({ grantState });
     expect(await loadGrantState()).toEqual(grantState);
     await saveGrantState(await loadGrantState());
@@ -151,7 +165,7 @@ it('rejects malformed provisional markers on read and write', async () => {
     const grantState = { version: 1, sites: { 'https://a.test': grant } };
     get.mockResolvedValue({ grantState });
     await expect(loadGrantState()).rejects.toThrow('Corrupt grant state');
-    await expect(saveGrantState(grantState as Parameters<typeof saveGrantState>[0])).rejects.toThrow('Invalid grant state');
+    await expect(saveGrantState(grantState as unknown as Parameters<typeof saveGrantState>[0])).rejects.toThrow('Invalid grant state');
   }
   expect(set).not.toHaveBeenCalled();
 });

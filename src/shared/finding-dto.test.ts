@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 
 import { hasSensitiveDisplayData } from '../core/sensitive';
 import type { Finding } from '../core/types';
-import { isFindingDto, isFindingDtoBatch, MAX_EXCERPT_LENGTH, toFindingDto } from './finding-dto';
+import { isFindingDto, isFindingDtoBatch, isScreenedCandidate, toScreenedCandidate, MAX_EXCERPT_LENGTH, toFindingDto } from './finding-dto';
 
 const rawFinding: Finding = {
   id: 'local-only', kind: 'recurring-charge', reason: 'price-cadence', severity: 'notice',
@@ -11,6 +11,34 @@ const rawFinding: Finding = {
 };
 
 const fingerprint = 'a'.repeat(64);
+
+it('v2 rejects identity, unknown keys, invalid versions/pairs/IDs and unsafe excerpts independently', () => {
+  const valid = toScreenedCandidate(rawFinding, 'req-1')!;
+  expect(valid).toEqual({ version: 2, requestId: 'req-1', kind: 'recurring-charge',
+    reason: 'price-cadence', screenedExcerpt: '$10 per month' });
+  expect(isScreenedCandidate(valid)).toBe(true);
+  for (const change of [{ ordinal: 1 }, { opaqueFingerprint: fingerprint }, { evidence: 'raw' },
+    { selector: '#private' }, { url: '/checkout' }, { version: 1 }, { version: 3 },
+    { requestId: 'bad id' }, { kind: 'preselected-addon' }, { reason: 'checked-paid-control' }]) {
+    expect(isScreenedCandidate({ ...valid, ...change })).toBe(false);
+  }
+  for (const text of ['', 'A'.repeat(161), '  $10 per month', 'A\nB', 'A  B',
+    'card •••• 1234', 'jane@example.com', 'Account number 12345678', 'CVV 123',
+    'https://example.test/path', 'example.com', 'ftp://localhost', '例子.中国',
+    '/checkout', '?token=private', '/12345', '/%31', '/续费', 'renewal\u202e monthly']) {
+    expect(isScreenedCandidate({ ...valid, screenedExcerpt: text })).toBe(false);
+  }
+});
+
+it('v2 keeps full-source and truncation-boundary privacy screening', () => {
+  expect(toScreenedCandidate(rawFinding, 'req-1')).not.toBeNull();
+  for (const tail of ['card •••• 1234', 'jane@example.com', '例子.中国', '/checkout', '?debug', '\u200b']) {
+    expect(toScreenedCandidate({ ...rawFinding, evidence: `${'A'.repeat(160)} ${tail}` }, 'req-1')).toBeNull();
+  }
+  const evidence = `${'A'.repeat(MAX_EXCERPT_LENGTH - 17)} ${'1'.repeat(20)}`;
+  expect(hasSensitiveDisplayData(evidence)).toBe(false);
+  expect(toScreenedCandidate({ ...rawFinding, evidence }, 'req-1')).toBeNull();
+});
 
 it('accepts safe evidence but rejects a masked card with the same valid fingerprint', () => {
   expect(toFindingDto(rawFinding, 'req-1', 1, fingerprint)).not.toBeNull();

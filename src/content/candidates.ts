@@ -1,40 +1,54 @@
+import { findingSources } from '../core/source-provenance';
 import type { Finding } from '../core/types';
-import { isValidRequestId, MAX_FINDING_BATCH, toFindingDto } from '../shared/finding-dto';
+import type { ViewFinding } from './observations';
+import { toLiveCandidate, isLiveBatch } from '../shared/live-findings';
+import type { LiveBatch } from '../shared/live-findings';
+import { isValidRequestId, MAX_FINDING_BATCH, toScreenedCandidate } from '../shared/finding-dto';
 import { CLEARCHOICE_FINDINGS_BATCH, isFindingsBatchRequest } from '../shared/messages';
-import type { FindingsBatchRequest } from '../shared/messages';
-import { semanticFingerprint } from '../shared/semantic-fingerprint';
-
-const screeningFingerprint = '0'.repeat(64);
+import type { ScreenedFindingsBatchRequest } from '../shared/messages';
 
 /** Create once per scan; pass the same ID to buildFindingBatch on retries. */
 export function createScanRequestId(): string {
-  if (typeof crypto?.getRandomValues !== 'function') throw new Error('Web Crypto unavailable');
+  if (typeof globalThis.crypto?.getRandomValues !== 'function') throw new Error('Web Crypto unavailable');
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** Consumes the DOM-ordered findings from analyzePage; never reorders by selector or hash. */
-export async function buildFindingBatchWithSources(findings: readonly Finding[], requestId: string): Promise<{ batch: FindingsBatchRequest; eligibleFindings: Finding[] }> {
+/** Preserve DOM order and source mapping; only the authorized worker owns hashes/ordinals. */
+export async function buildFindingBatchWithSources(findings: readonly Finding[], requestId: string): Promise<{ batch: ScreenedFindingsBatchRequest; eligibleFindings: Finding[] }> {
   if (!isValidRequestId(requestId)) throw new Error('Invalid request ID');
-  if (typeof crypto?.subtle?.digest !== 'function') throw new Error('Web Crypto unavailable');
   const screened = findings.flatMap((finding) => {
-    const dto = toFindingDto(finding, requestId, 1, screeningFingerprint);
+    const sources = findingSources(finding);
+    if (!sources?.length || sources.some(source => source === null) || sources.reduce<number>((n, source) => n + (source?.length ?? 0), 0) > 2048) return [];
+    // Screen each complete source separately, without fabricated separators.
+    if (sources.some(source => !source || !toScreenedCandidate({ ...finding, evidence: source }, requestId))) return [];
+    const dto = toScreenedCandidate(finding, requestId);
     return dto ? [{ dto, finding }] : [];
   });
   if (screened.length > MAX_FINDING_BATCH) throw new Error('Finding batch exceeds 100 eligible items');
-  const ordinals = new Map<string, number>();
-  const result: FindingsBatchRequest['findings'] = [];
-  for (const { dto } of screened) {
-    const fingerprint = await semanticFingerprint(dto);
-    const ordinal = (ordinals.get(fingerprint) ?? 0) + 1;
-    ordinals.set(fingerprint, ordinal);
-    result.push({ ...dto, ordinal, opaqueFingerprint: fingerprint });
-  }
-  const batch = { type: CLEARCHOICE_FINDINGS_BATCH, version: 1, requestId, findings: result };
+  const batch: ScreenedFindingsBatchRequest = {
+    type: CLEARCHOICE_FINDINGS_BATCH, version: 2, requestId, findings: screened.map(({ dto }) => dto),
+  };
   if (!isFindingsBatchRequest(batch)) throw new Error('Invalid finding batch');
   return { batch, eligibleFindings: screened.map(({ finding }) => finding) };
 }
 
-export async function buildFindingBatch(findings: readonly Finding[], requestId: string): Promise<FindingsBatchRequest> {
+export async function buildFindingBatch(findings: readonly Finding[], requestId: string): Promise<ScreenedFindingsBatchRequest> {
   return (await buildFindingBatchWithSources(findings, requestId)).batch;
+}
+
+export async function buildLiveFindingBatchWithSources(findings: readonly ViewFinding[], requestId: string): Promise<{ batch: LiveBatch; eligibleFindings: ViewFinding[] }> {
+  if (!isValidRequestId(requestId)) throw new Error('Invalid request ID');
+  const screened = findings.flatMap(finding => {
+    const sources = findingSources(finding);
+    if (!sources?.length || sources.some(source => source === null) || sources.reduce<number>((n, source) => n + (source?.length ?? 0), 0) > 2048) return [];
+    // Screen each complete source separately, without fabricated separators.
+    if (sources.some(source => !source || !toLiveCandidate({ ...finding, evidence: source }, requestId))) return [];
+    const dto = toLiveCandidate(finding, requestId);
+    return dto ? [{ dto, finding }] : [];
+  });
+  if (screened.length > MAX_FINDING_BATCH) throw new Error('Finding batch exceeds 100 eligible items');
+  const batch: LiveBatch = { type: CLEARCHOICE_FINDINGS_BATCH, version: 3, requestId, findings: screened.map(item => item.dto) };
+  if (!isLiveBatch(batch)) throw new Error('Invalid live finding batch');
+  return { batch, eligibleFindings: screened.map(item => item.finding) };
 }

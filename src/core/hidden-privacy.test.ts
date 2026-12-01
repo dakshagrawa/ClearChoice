@@ -2,6 +2,7 @@ import { webcrypto } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { buildFindingBatch } from '../content/candidates';
+import { createWorkerStore } from '../worker/store';
 import { classifyCheckoutContext } from './context';
 import { detectPreselectedAddons, detectRecurringCharges } from './detector';
 import { isElementVisible } from './normalize';
@@ -69,7 +70,7 @@ describe('CSS-hidden checkout privacy', () => {
     ]);
   });
 
-  it.each(hiddenStyles)('never hashes hidden candidates or maps them into DTOs: %s', async (style) => {
+  it.each(hiddenStyles)('never transports hidden candidates into worker hashing or storage: %s', async (style) => {
     vi.stubGlobal('crypto', webcrypto);
     const digest = vi.spyOn(webcrypto.subtle, 'digest');
     const root = checkout(`<div style="${style}"><p>Hidden plan $12 per month</p>
@@ -78,7 +79,24 @@ describe('CSS-hidden checkout privacy', () => {
     expect(batch.findings.map((finding) => finding.screenedExcerpt)).toEqual([
       'Visible plan $8 per month', 'Visible protection $5',
     ]);
-    expect(digest).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(batch)).not.toContain('Hidden');
+    // Content now sends screened v2 candidates; genuine hashing belongs to the worker.
+    expect(digest).not.toHaveBeenCalled();
+    const data: Record<string, unknown> = {};
+    vi.stubGlobal('chrome', { storage: { local: {
+      get: vi.fn(async () => structuredClone(data)),
+      set: vi.fn(async (items: Record<string, unknown>) => { Object.assign(data, structuredClone(items)); }),
+    } } });
+    const result = await createWorkerStore({ now: () => new Date('2026-10-27T12:00:00.000Z') })
+      .upsertFindings(batch, 'https://example.test', async () => true);
+    expect(result.ids).toHaveLength(batch.findings.length);
+    expect(digest).toHaveBeenCalled();
+    expect(digest.mock.calls.map((call) => new TextDecoder().decode(call[1] as BufferSource)))
+      .toEqual(expect.arrayContaining(batch.findings.map((finding) =>
+        `${finding.kind}\u0000${finding.reason}\u0000${finding.screenedExcerpt}`)));
+    expect((data.reviewHistory as Array<{ screenedExcerpt: string }>).map((finding) => finding.screenedExcerpt))
+      .toEqual(batch.findings.map((finding) => finding.screenedExcerpt));
+    expect(JSON.stringify(data)).not.toContain('Hidden');
     for (const call of digest.mock.calls) {
       expect(new TextDecoder().decode(call[1] as BufferSource)).not.toContain('Hidden');
     }

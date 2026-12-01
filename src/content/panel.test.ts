@@ -23,6 +23,44 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+it('reveals evidence in place and collapses without dismissing the panel', () => {
+  const onDismiss = vi.fn();
+  const panel = renderPanel(result, onDismiss);
+  const root = panel.shadowRoot!;
+  const disclosure = root.querySelector<HTMLButtonElement>('[data-finding-disclosure]')!;
+  expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+  const details = root.getElementById(disclosure.getAttribute('aria-controls')!)!;
+  expect(details.hidden).toBe(true);
+  disclosure.click();
+  expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+  expect(details.hidden).toBe(false);
+  const collapse = root.querySelector<HTMLButtonElement>('[data-clearchoice-collapse]')!;
+  collapse.click();
+  expect(panel.isConnected).toBe(true);
+  expect(onDismiss).not.toHaveBeenCalled();
+  root.querySelector<HTMLButtonElement>('[data-clearchoice-open]')!.click();
+  expect(details.hidden).toBe(false);
+});
+
+it('offers a source action only when a content-local handler is supplied', () => {
+  const show = vi.fn();
+  const panel = renderPanel(result, vi.fn(), show);
+  const action = panel.shadowRoot!.querySelector<HTMLButtonElement>('[data-show-on-page]')!;
+  expect(action.disabled).toBe(false);
+  action.click();
+  expect(show).toHaveBeenCalledWith('finding-1');
+  const unavailable = renderPanel(result, vi.fn()).shadowRoot!.querySelector<HTMLButtonElement>('[data-show-on-page]')!;
+  expect(unavailable.disabled).toBe(true);
+});
+
+it('discloses inspection scope on findings and unavailable-result panels', () => {
+  for (const render of [() => renderPanel(result, vi.fn()), () => renderAutomaticDiagnostic(vi.fn())]) {
+    const panel = render();
+    const content = panel.shadowRoot ?? panel;
+    expect(content.querySelector('[data-inspection-scope]')?.textContent).toBe('Accessible top-level English checkout text only. Frames and shadow-root content are not inspected. Findings are advisory, not a safety guarantee.');
+  }
+});
+
 it('diagnostic states no partial finding was saved and does not render articles', () => {
   const panel = renderAutomaticDiagnostic(vi.fn());
   expect(panel.shadowRoot?.textContent).toContain('could not be saved');
@@ -179,4 +217,9 @@ it('observes only direct removal of its owned panel for lifecycle cleanup', () =
     removePanel();
     vi.stubGlobal('MutationObserver', originalMutationObserver);
   }
+});
+
+it('keeps the disclosure accessible label exact in both states',()=>{
+ const panel=renderPanel(result,()=>undefined);const button=panel.shadowRoot!.querySelector<HTMLButtonElement>('[data-finding-disclosure]')!;
+ expect(button.getAttribute('aria-label')).toBe(result.findings[0].title);button.click();expect(button.getAttribute('aria-label')).toBe(result.findings[0].title);button.click();expect(button.getAttribute('aria-label')).toBe(result.findings[0].title);
 });

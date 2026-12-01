@@ -1,8 +1,23 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { partitionLiveBatch } from '../shared/live-findings';
+import type { LiveBatch } from '../shared/live-findings';
+
+function liveReply(message: { batch?: { findings: unknown[] } }) {
+  const batch = message.batch as LiveBatch;
+  const { retained, pageOnlyIndices } = partitionLiveBatch(batch);
+  return { ok: true, version: 3, requestId: batch.requestId, findingCount: batch.findings.length, savedCount: retained.length, pageOnlyIndices };
+}
+
+type TestMessage = { type: string; batch?: { findings: unknown[] } };
+
+function legacySubmitReply(message: TestMessage) {
+  if (!message.batch) throw new Error('Expected a screened batch');
+  return { ok: true, findingCount: message.batch.findings.length };
+}
 
 function installChrome(): { addListener: ReturnType<typeof vi.fn>; sendMessage: ReturnType<typeof vi.fn> } {
   const addListener = vi.fn();
-  const sendMessage = vi.fn().mockImplementation(async (message: { type: string }) => message.type === 'CLEARCHOICE_DISMISSED_GET' ? { ok: true, dismissed: false } : message.type === 'CLEARCHOICE_DISMISSED_SET' ? { ok: true } : { ok: true, findingCount: 0 });
+  const sendMessage = vi.fn().mockImplementation(async (message: TestMessage) => message.type === 'CLEARCHOICE_DISMISSED_GET' ? { ok: true, dismissed: false } : message.type === 'CLEARCHOICE_DISMISSED_SET' ? { ok: true } : message.type === 'CLEARCHOICE_SUBMIT' ? legacySubmitReply(message) : { ok: true, findingCount: 0 });
   vi.stubGlobal('chrome', {
     runtime: { id: 'extension', onMessage: { addListener }, sendMessage },
     storage: {
@@ -29,7 +44,8 @@ function autoChrome() {
   installed.sendMessage.mockImplementation(async (message: { type: string; batch?: { findings: unknown[] } }) => {
     if (message.type === 'CLEARCHOICE_AUTO_DOCUMENT_STATUS') return { ok: true };
     if (message.type === 'CLEARCHOICE_AUTO_STATUS') return { ok: true, generation: 3 };
-    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return { ok: true, findingCount: message.batch?.findings.length };
+    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return liveReply(message);
+    if (message.type === 'CLEARCHOICE_SUBMIT') return legacySubmitReply(message);
     if (message.type === 'CLEARCHOICE_DISMISSED_GET') return { ok: true, dismissed: false };
     if (message.type === 'CLEARCHOICE_DISMISSED_SET') return { ok: true };
     return { ok: false, error: 'request-failed' };
@@ -41,6 +57,31 @@ const betaCheckout = '<main><aside>Order summary — Subtotal: $24</aside><secti
 const automaticSubmits = (sendMessage: ReturnType<typeof vi.fn>) => sendMessage.mock.calls.filter(([message]) => message.type === 'CLEARCHOICE_AUTO_SUBMIT');
 const ownedPanel = () => Array.from(document.querySelectorAll<HTMLElement>('[data-clearchoice-panel]')).find((panel) => panel.shadowRoot?.querySelector('.clearchoice-panel'));
 
+it('mounted automatic transport and dedup work without SubtleCrypto and never render rejected evidence', async () => {
+  const secureRandom = crypto.getRandomValues.bind(crypto);
+  vi.stubGlobal('crypto', { getRandomValues: secureRandom });
+  const { sendMessage } = autoChrome();
+  document.body.innerHTML = betaCheckout.replace('</section>', '</section><section>Plan costs $99 per month card •••• 1234</section>');
+  await import('./index');
+  await vi.waitFor(() => expect(ownedPanel()).toBeDefined());
+  expect(automaticSubmits(sendMessage)).toHaveLength(1);
+  const request = automaticSubmits(sendMessage)[0][0];
+  expect(request.version).toBe(2);
+  expect(request.batch.version).toBe(3);
+  expect(request.batch.findings).toHaveLength(1);
+  expect(Object.keys(request.batch.findings[0]).sort()).toEqual(['kind', 'reason', 'requestId', 'screenedExcerpt', 'version']);
+  expect(JSON.stringify(request)).not.toMatch(/1234|ordinal|opaqueFingerprint|selector|evidence/);
+  expect(ownedPanel()?.shadowRoot?.textContent).not.toContain('1234');
+  document.querySelector('section')!.textContent += ' ';
+  window.dispatchEvent(new PopStateEvent('popstate'));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(automaticSubmits(sendMessage)).toHaveLength(1);
+  const main = document.querySelector('main')!;
+  main.insertAdjacentHTML('beforeend', '<section>Membership renews automatically for $12 per month until cancelled.</section>');
+  await vi.waitFor(() => expect(automaticSubmits(sendMessage)).toHaveLength(2));
+  expect(automaticSubmits(sendMessage)[1][0].batch.findings).toHaveLength(2);
+});
+
 it('SPA exit clears a manual replacement of an automatic panel without resubmitting hidden findings', async () => {
   const { addListener, sendMessage } = autoChrome();
   document.body.innerHTML = `<section id="checkout-view">${betaCheckout}</section><section id="information-view" hidden>Mock information</section>`;
@@ -48,7 +89,7 @@ it('SPA exit clears a manual replacement of an automatic panel without resubmitt
   await vi.waitFor(() => expect(ownedPanel()).toBeDefined());
   const automaticPanel = ownedPanel();
   const reply = vi.fn();
-  addListener.mock.calls[0][0]({ type: 'CLEARCHOICE_ANALYZE' }, {}, reply);
+  addListener.mock.calls[0][0]({ type: 'CLEARCHOICE_ANALYZE', requestId: 'manual-request', nonce: 'manual-nonce' }, { id: 'extension' }, reply);
   await vi.waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({ ok: true })));
   expect(ownedPanel()).not.toBe(automaticPanel);
   (document.querySelector('#checkout-view') as HTMLElement).hidden = true;
@@ -62,10 +103,11 @@ it('SPA exit clears a manual replacement of an automatic panel without resubmitt
 it('a manual Analyze receipt arriving after unsupported SPA exit cannot resurrect findings', async () => {
   const { addListener, sendMessage } = autoChrome();
   let finish!: (value: unknown) => void;
-  sendMessage.mockImplementation((message: { type: string; batch?: { findings: unknown[] } }) => {
-    if (message.type === 'CLEARCHOICE_SUBMIT') return new Promise((resolve) => { finish = resolve; });
+  let manualCount: number | undefined;
+  sendMessage.mockImplementation((message: TestMessage) => {
+    if (message.type === 'CLEARCHOICE_SUBMIT') { manualCount = legacySubmitReply(message).findingCount; return new Promise((resolve) => { finish = resolve; }); }
     if (message.type === 'CLEARCHOICE_AUTO_STATUS') return Promise.resolve({ ok: true, generation: 3 });
-    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return Promise.resolve({ ok: true, findingCount: message.batch?.findings.length });
+    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return Promise.resolve(liveReply(message));
     if (message.type === 'CLEARCHOICE_AUTO_DOCUMENT_STATUS') return Promise.resolve({ ok: true });
     return Promise.resolve({ ok: true, dismissed: false });
   });
@@ -73,8 +115,9 @@ it('a manual Analyze receipt arriving after unsupported SPA exit cannot resurrec
   await import('./index');
   await vi.waitFor(() => expect(ownedPanel()).toBeDefined());
   const reply = vi.fn();
-  addListener.mock.calls[0][0]({ type: 'CLEARCHOICE_ANALYZE', requestId: 'manual-spa-request', nonce: 'manual-spa-nonce' }, {}, reply);
+  addListener.mock.calls[0][0]({ type: 'CLEARCHOICE_ANALYZE', requestId: 'manual-spa-request', nonce: 'manual-spa-nonce' }, { id: 'extension' }, reply);
   await vi.waitFor(() => expect(finish).toBeDefined());
+  expect(manualCount).toBe(1);
   (document.querySelector('#checkout-view') as HTMLElement).hidden = true;
   (document.querySelector('#information-view') as HTMLElement).hidden = false;
   window.dispatchEvent(new PopStateEvent('popstate'));
@@ -90,7 +133,7 @@ it('reports mutation zero and SPA exit without transporting page evidence', asyn
   const { sendMessage } = autoChrome();
   sendMessage.mockImplementation(async (message: { type: string; batch?: { findings: unknown[] } }) => {
     if (message.type === 'CLEARCHOICE_AUTO_STATUS') return { ok: true, generation: 3 };
-    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return { ok: true, findingCount: message.batch?.findings.length };
+    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return liveReply(message);
     if (message.type === 'CLEARCHOICE_AUTO_DOCUMENT_STATUS') return { ok: true };
     return { ok: true, dismissed: false };
   });
@@ -114,7 +157,7 @@ it('ignores retired status denial after a newer DOM revision and keeps scanning'
   sendMessage.mockImplementation((message: { type: string; batch?: { findings: unknown[] } }) => {
     if (message.type === 'CLEARCHOICE_AUTO_DOCUMENT_STATUS') return new Promise((resolve) => { deny = resolve; });
     if (message.type === 'CLEARCHOICE_AUTO_STATUS') return Promise.resolve({ ok: true, generation: 3 });
-    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return Promise.resolve({ ok: true, findingCount: message.batch?.findings.length });
+    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return Promise.resolve(liveReply(message));
     return Promise.resolve({ ok: true, dismissed: false });
   });
   document.body.innerHTML = '<main>Ordinary article</main>'; // Fixed fake fixture, not untrusted HTML.
@@ -163,7 +206,7 @@ it('restarts an active observer after failed exact-document disable and scans at
   let generation = 3;
   sendMessage.mockImplementation(async (message: { type: string; batch?: { findings: unknown[] } }) => {
     if (message.type === 'CLEARCHOICE_AUTO_STATUS') return { ok: true, generation };
-    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return { ok: true, findingCount: message.batch?.findings.length };
+    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return liveReply(message);
     return { ok: true, dismissed: false };
   });
   document.body.innerHTML = betaCheckout;
@@ -214,7 +257,7 @@ it('restarts during an old in-flight submit and keeps each challenge scoped to i
   await vi.waitFor(() => expect(challenge(oldId, 'late')).toHaveBeenCalledWith({ ok: false, error: 'request-failed' }));
   expect(challenge(next.batch.requestId, 'still-pending')).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FINDINGS_CHALLENGE_RESPONSE', version: 1, requestId: next.batch.requestId, nonce: 'still-pending' });
   expect(ownedPanel()).toBeUndefined();
-  finish.get(5)!({ ok: true, findingCount: next.batch.findings.length });
+  finish.get(5)!(liveReply(next));
   await vi.waitFor(() => expect(ownedPanel()?.shadowRoot?.querySelectorAll('article')).toHaveLength(1));
   expect(challenge(next.batch.requestId, 'late')).toHaveBeenCalledWith({ ok: false, error: 'request-failed' });
   expect(addListener).toHaveBeenCalledTimes(1);
@@ -252,11 +295,11 @@ it('retires revoked pending submissions so a third generation can submit and ren
   }
   const attested = { type: 'CLEARCHOICE_FINDINGS_CHALLENGE_RESPONSE', version: 1, requestId: third.batch.requestId, nonce: 'nonce' };
   expect(challenge(third.batch.requestId)).toHaveBeenCalledWith(attested);
-  finish.get(3)!({ ok: true, findingCount: first.batch.findings.length });
-  finish.get(5)!({ ok: true, findingCount: second.batch.findings.length });
+  finish.get(3)!(liveReply(first));
+  finish.get(5)!(liveReply(second));
   await vi.waitFor(() => expect(challenge(third.batch.requestId)).toHaveBeenCalledWith(attested));
   expect(ownedPanel()).toBeUndefined();
-  finish.get(7)!({ ok: true, findingCount: third.batch.findings.length });
+  finish.get(7)!(liveReply(third));
   await vi.waitFor(() => expect(ownedPanel()?.shadowRoot?.querySelectorAll('article')).toHaveLength(1));
   expect(challenge(third.batch.requestId)).toHaveBeenCalledWith({ ok: false, error: 'request-failed' });
   expect(addListener).toHaveBeenCalledTimes(1);
@@ -334,14 +377,14 @@ it('denied or ambiguous status never installs an automatic scan or panel', async
 it('a delayed denied status does not erase a manually requested Analyze panel', async () => {
   const { addListener, sendMessage } = installChrome();
   let deny!: (response: unknown) => void;
-  sendMessage.mockImplementation((message: { type: string }) => message.type === 'CLEARCHOICE_AUTO_STATUS'
+  sendMessage.mockImplementation((message: TestMessage) => message.type === 'CLEARCHOICE_AUTO_STATUS'
     ? new Promise((resolve) => { deny = resolve; })
-    : Promise.resolve(message.type === 'CLEARCHOICE_DISMISSED_GET' ? { ok: true, dismissed: false } : { ok: true }));
+    : Promise.resolve(message.type === 'CLEARCHOICE_DISMISSED_GET' ? { ok: true, dismissed: false } : message.type === 'CLEARCHOICE_SUBMIT' ? legacySubmitReply(message) : { ok: true }));
   document.body.innerHTML = betaCheckout;
   await import('./index');
   const listener = addListener.mock.calls[0][0] as (message: unknown, sender: unknown, reply: (value: unknown) => void) => boolean;
   const reply = vi.fn();
-  listener({ type: 'CLEARCHOICE_ANALYZE' }, {}, reply);
+  listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'manual-request', nonce: 'manual-nonce' }, { id: 'extension' }, reply);
   await vi.waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({ ok: true })));
   deny({ ok: false, error: 'request-failed' });
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -354,7 +397,7 @@ it('a transient submit refusal gets at most one fresh scan and then displays per
   sendMessage.mockImplementation(async (message: { type: string; batch?: { findings: unknown[] } }) => {
     if (message.type === 'CLEARCHOICE_AUTO_STATUS') return { ok: true, generation: 3 };
     if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return ++attempts === 1
-      ? { ok: false, error: 'retryable-failure' } : { ok: true, findingCount: message.batch?.findings.length };
+      ? { ok: false, error: 'retryable-failure' } : liveReply(message);
     return { ok: true, dismissed: false };
   });
   document.body.innerHTML = betaCheckout;
@@ -453,7 +496,7 @@ it('a worker status revoked after a successful submit prevents stale rendering',
   let checks = 0;
   sendMessage.mockImplementation(async (message: { type: string; batch?: { findings: unknown[] } }) => {
     if (message.type === 'CLEARCHOICE_AUTO_STATUS') return ++checks < 3 ? { ok: true, generation: 3 } : { ok: false, error: 'request-failed' };
-    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return { ok: true, findingCount: message.batch?.findings.length };
+    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return liveReply(message);
     return { ok: true, dismissed: false };
   });
   document.body.innerHTML = betaCheckout;
@@ -469,7 +512,7 @@ it('revocation during dismissal lookup still prevents a stale panel', async () =
   let approved = true;
   sendMessage.mockImplementation(async (message: { type: string; batch?: { findings: unknown[] } }) => {
     if (message.type === 'CLEARCHOICE_AUTO_STATUS') return approved ? { ok: true, generation: 3 } : { ok: false, error: 'request-failed' };
-    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return { ok: true, findingCount: message.batch?.findings.length };
+    if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return liveReply(message);
     if (message.type === 'CLEARCHOICE_DISMISSED_GET') { approved = false; return { ok: true, dismissed: false }; }
     return { ok: false, error: 'request-failed' };
   });
@@ -610,7 +653,7 @@ async function expectSupersededStatusRecovery(status: 'unavailable-overflow' | '
   }) => [kind, reason, screenedExcerpt, opaqueFingerprint, ordinal]);
   expect(signatureFields(recovered)).toEqual(signatureFields(first));
   expect(recovered.requestId).not.toBe(first.requestId);
-  finishRecovery({ ok: true, findingCount: 1 });
+  finishRecovery(liveReply({ batch: recovered }));
   await vi.waitFor(() => expect(ownedPanel()?.shadowRoot?.querySelectorAll('article')).toHaveLength(1));
   expect(acceptedCount).toBe(1);
   expect(ownedPanel()?.shadowRoot?.textContent).not.toContain('could not be saved');
@@ -813,6 +856,27 @@ it('rejects duplicate request IDs and bounds simultaneous automatic challenges',
   await expect(third).resolves.toEqual({ ok: true, findingCount: 0 });
 });
 
+it('late completion of an aborted request cannot retire a reused request ID', async () => {
+  const { addListener, sendMessage } = installChrome();
+  const { submitAutomaticObservation } = await import('./index');
+  const listener = addListener.mock.calls[0][0] as (message: unknown, sender: unknown, reply: (value: unknown) => void) => boolean;
+  const completions: Array<(value: unknown) => void> = [];
+  sendMessage.mockImplementation(() => new Promise(resolve => { completions.push(resolve); }));
+  const batch = { type: 'CLEARCHOICE_FINDINGS_BATCH' as const, version: 1 as const, requestId: 'auto-reused', findings: [] };
+  const controller = new AbortController();
+  const old = submitAutomaticObservation(1, batch, controller.signal);
+  controller.abort();
+  const current = submitAutomaticObservation(2, batch);
+  completions[0]({ ok: true, findingCount: 0 });
+  await expect(old).rejects.toThrow('Automatic observation superseded');
+  const reply = vi.fn();
+  listener({ type: 'CLEARCHOICE_FINDINGS_CHALLENGE', version: 1, requestId: batch.requestId, nonce: 'nonce' }, { id: 'extension' }, reply);
+  expect(reply).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FINDINGS_CHALLENGE_RESPONSE', version: 1, requestId: batch.requestId, nonce: 'nonce' });
+  await expect(submitAutomaticObservation(3, batch)).rejects.toThrow('Automatic observation unavailable');
+  completions[1]({ ok: true, findingCount: 0 });
+  await expect(current).resolves.toEqual({ ok: true, findingCount: 0 });
+});
+
 it('exposes a structured retryable signal to the future automatic observer', async () => {
   const { sendMessage } = installChrome();
   const { submitAutomaticObservation } = await import('./index');
@@ -837,7 +901,7 @@ it('disable removes the current owned panel without scanning or changing dismiss
   await import('./index');
   const listener = addListener.mock.calls[0]?.[0] as (message: unknown, sender: unknown, reply: (value: unknown) => void) => boolean | undefined;
   const reply = vi.fn();
-  listener({ type: 'CLEARCHOICE_ANALYZE' }, {}, reply);
+  listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'manual-request', nonce: 'manual-nonce' }, { id: 'extension' }, reply);
   await vi.waitFor(() => expect(document.querySelector('[data-clearchoice-panel]')).not.toBeNull());
   sendMessage.mockClear();
   expect(listener({ type: 'CLEARCHOICE_DISABLE', extra: 'private' }, {}, reply)).toBeUndefined();
@@ -855,7 +919,7 @@ it('routes dismissed state through worker and never calls content storage', asyn
   await import('./index');
   const listener = addListener.mock.calls[0]?.[0] as (message: unknown, sender: unknown, reply: (value: unknown) => void) => boolean;
   const reply = vi.fn();
-  listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'req1', nonce: 'nonce1' }, {}, reply);
+  listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'req1', nonce: 'nonce1' }, { id: 'extension' }, reply);
   await vi.waitFor(() => expect(reply).toHaveBeenCalled());
   expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_DISMISSED_GET' });
   expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'CLEARCHOICE_SUBMIT', nonce: 'nonce1' }));
@@ -873,7 +937,7 @@ it('rejects a malformed batch receipt and does not render or report success', as
   await import('./index');
   const listener = addListener.mock.calls[0]?.[0] as (message: unknown, sender: unknown, reply: (value: unknown) => void) => boolean;
   const reply = vi.fn();
-  listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'req1', nonce: 'nonce1' }, {}, reply);
+  listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'req1', nonce: 'nonce1' }, { id: 'extension' }, reply);
   await vi.waitFor(() => expect(reply).toHaveBeenCalledWith({ ok: false, error: 'request-failed' }));
   expect(document.querySelector('[data-clearchoice-panel]')).toBeNull();
 });
@@ -884,7 +948,7 @@ it('reports only persisted eligible findings when checkout evidence is screened 
   await import('./index');
   const listener = addListener.mock.calls[0]?.[0] as (message: unknown, sender: unknown, reply: (value: unknown) => void) => boolean;
   const reply = vi.fn();
-  listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'req1', nonce: 'nonce1' }, {}, reply);
+  listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'req1', nonce: 'nonce1' }, { id: 'extension' }, reply);
   await vi.waitFor(() => expect(reply).toHaveBeenCalled());
   const submission = sendMessage.mock.calls.find(([message]) => message.type === 'CLEARCHOICE_SUBMIT')?.[0];
   expect(submission?.batch.findings).toHaveLength(0);
@@ -907,7 +971,7 @@ it('registers one listener and renders one panel when the payload is injected re
     sendResponse: (response: unknown) => void,
   ) => boolean;
   const sendResponse = vi.fn();
-  expect(listener({ type: 'CLEARCHOICE_ANALYZE' }, {}, sendResponse)).toBe(true);
+  expect(listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'manual-request', nonce: 'manual-nonce' }, { id: 'extension' }, sendResponse)).toBe(true);
   await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true, status: 'supported', findingCount: 1 }));
   expect(document.querySelectorAll('[data-clearchoice-panel]')).toHaveLength(1);
 });
@@ -929,7 +993,7 @@ it('preserves host panel markup through Analyze and Restore', async () => {
   const analyzeResponse = vi.fn();
   const restoreResponse = vi.fn();
 
-  expect(listener({ type: 'CLEARCHOICE_ANALYZE' }, {}, analyzeResponse)).toBe(true);
+  expect(listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'manual-request', nonce: 'manual-nonce' }, { id: 'extension' }, analyzeResponse)).toBe(true);
   await vi.waitFor(() => expect(analyzeResponse).toHaveBeenCalledWith({ ok: true, status: 'supported', findingCount: 0 }));
   expect(listener({ type: 'CLEARCHOICE_RESTORE' }, {}, restoreResponse)).toBe(true);
   await vi.waitFor(() => expect(restoreResponse).toHaveBeenCalledWith({ ok: true }));
@@ -948,7 +1012,7 @@ it('removes only its own panel and returns a count-only unsupported response wit
     sendResponse: (response: unknown) => void,
   ) => boolean;
   const initialResponse = vi.fn();
-  listener({ type: 'CLEARCHOICE_ANALYZE' }, {}, initialResponse);
+  listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'manual-request', nonce: 'manual-nonce' }, { id: 'extension' }, initialResponse);
   await vi.waitFor(() => expect(document.querySelector('[data-clearchoice-panel]')).not.toBeNull());
 
   document.body.innerHTML = `
@@ -960,7 +1024,7 @@ it('removes only its own panel and returns a count-only unsupported response wit
   `;
   const sendResponse = vi.fn();
 
-  expect(listener({ type: 'CLEARCHOICE_ANALYZE' }, {}, sendResponse)).toBe(true);
+  expect(listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'manual-request', nonce: 'manual-nonce' }, { id: 'extension' }, sendResponse)).toBe(true);
   await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true, status: 'unsupported-context', findingCount: 0 }));
 
   const serialized = JSON.stringify({ response: sendResponse.mock.calls[0]?.[0], panel: document.querySelector('[data-clearchoice-panel]')?.textContent });
@@ -1004,7 +1068,7 @@ it('content-payload/JSDOM integration: a sensitive static candidate never reache
   ) => boolean;
   const sendResponse = vi.fn();
 
-  expect(listener({ type: 'CLEARCHOICE_ANALYZE' }, {}, sendResponse)).toBe(true);
+  expect(listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'manual-request', nonce: 'manual-nonce' }, { id: 'extension' }, sendResponse)).toBe(true);
   await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true, status: 'supported', findingCount: 0 }));
 
   const panel = document.querySelector<HTMLElement>('[data-clearchoice-panel]');
@@ -1034,7 +1098,7 @@ it.each([
   ) => boolean;
   const sendResponse = vi.fn();
 
-  expect(listener({ type: 'CLEARCHOICE_ANALYZE' }, {}, sendResponse)).toBe(true);
+  expect(listener({ type: 'CLEARCHOICE_ANALYZE', requestId: 'manual-request', nonce: 'manual-nonce' }, { id: 'extension' }, sendResponse)).toBe(true);
   await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true, status: 'supported', findingCount: 0 }));
 
   const panel = document.querySelector<HTMLElement>('[data-clearchoice-panel]');
@@ -1053,7 +1117,8 @@ it('content-payload/JSDOM integration preserves every host checkout integrity pr
         <input id="gift" name="fake-gift" type="checkbox">
         <input id="disabled" name="fake-card" type="text" value="fake-card-4242" disabled>
         <select id="delivery" name="fake-delivery"><option value="standard" selected>Standard</option><option value="express">Express</option></select>
-        <button id="submit" type="submit">Place fake order</button>
+        <aside>Order summary</aside>
+        <button id="submit" type="submit">Place order (fake)</button>
       </form>
       <aside id="order-summary">Order summary — Beta membership renews automatically for $12 per month until cancelled.</aside>
       <button id="replace-summary" type="button">Replace fake order summary</button>
@@ -1077,8 +1142,9 @@ it('content-payload/JSDOM integration preserves every host checkout integrity pr
   const listener = addListener.mock.calls[0]?.[0] as (message: unknown, sender: unknown, sendResponse: (response: unknown) => void) => boolean;
   const request = async (type: 'CLEARCHOICE_ANALYZE' | 'CLEARCHOICE_RESTORE') => {
     const sendResponse = vi.fn();
-    expect(listener({ type }, {}, sendResponse)).toBe(true);
+    expect(listener(type === 'CLEARCHOICE_ANALYZE' ? { type, requestId: 'manual-request', nonce: 'manual-nonce' } : { type }, { id: 'extension' }, sendResponse)).toBe(true);
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalled());
+    if (type === 'CLEARCHOICE_ANALYZE') expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: true, status: 'supported', findingCount: 1 }));
   };
   const assertUnchanged = () => {
     const after = hostSnapshot();
@@ -1129,4 +1195,55 @@ it('content-payload/JSDOM integration preserves every host checkout integrity pr
   await Promise.resolve();
   expect(document.querySelectorAll('[data-clearchoice-panel]')).toHaveLength(1);
   assertUnchanged();
+});
+
+it.each([
+  { ok: true, findingCount: 1 },
+  { ok: true, version: 3, requestId: 'live-1', findingCount: 0, savedCount: 0, pageOnlyIndices: [0] },
+  { ok: true, version: 3, requestId: 'live-1', findingCount: 1, savedCount: 0, pageOnlyIndices: Array(1) },
+  { ok: true, version: 3, requestId: 'live-1', findingCount: 1, savedCount: 0, pageOnlyIndices: [1] },
+  { ok: true, version: 3, requestId: 'other', findingCount: 1, savedCount: 0, pageOnlyIndices: [0] },
+])('refuses old or malformed automatic live receipts %#', async reply => {
+  const { sendMessage } = installChrome();
+  const { submitAutomaticObservation } = await import('./index');
+  const batch = { type: 'CLEARCHOICE_FINDINGS_BATCH' as const, version: 3 as const, requestId: 'live-1', findings: [{ version: 3 as const, requestId: 'live-1', kind: 'recurring-charge' as const, reason: 'price-cadence' as const, screenedExcerpt: 'Plan renews for $12/mo.' }] };
+  sendMessage.mockResolvedValueOnce(reply);
+  await expect(submitAutomaticObservation(1, batch)).rejects.toThrow('Automatic observation refused');
+});
+
+it.each(['manual','automatic','file'].flatMap(mode=>[1,2].map(offers=>({mode,offers}))))('registered accepted offer grouping in $mode/$offers preserves all excerpts/counts',async ({mode,offers})=>{
+ const {addListener,sendMessage}=autoChrome();
+ if(mode==='file')vi.stubGlobal('location',{protocol:'file:',origin:'null'});
+ const prior=sendMessage.getMockImplementation()! as (message:{type:string;requestId?:string;batch?:{findings:unknown[]}})=>Promise<unknown>;sendMessage.mockImplementation(async(message:{type:string;requestId?:string;batch?:{findings:unknown[]}})=>{
+  if(message.type==='CLEARCHOICE_AUTO_STATUS'&&mode!=='automatic')return {ok:false};
+  if(message.type==='CLEARCHOICE_SUBMIT')return liveReply(message);
+  if(message.type==='CLEARCHOICE_FILE_ADMIT')return {ok:true,requestId:message.requestId};
+  return prior(message);
+ });
+ document.body.innerHTML='<main><aside>Order summary — Subtotal: $24</aside><div><input id="group-a" type="checkbox" checked aria-describedby="price-a"><div><label for="group-a">VIP A</label><p id="price-a">$5/month</p></div></div><button>Place order</button></main>';
+ if(offers===2)document.querySelector('main')!.insertAdjacentHTML('beforeend','<div><input id="group-b" type="checkbox" checked aria-describedby="price-b"><div><label for="group-b">VIP B</label><p id="price-b">$9 per month</p></div></div>');
+ await import('./index');const listener=addListener.mock.calls[0][0];const call=(request:unknown)=>new Promise(resolve=>listener(request,{id:'extension'},resolve));
+ if(mode==='manual')expect(await call({type:'CLEARCHOICE_ANALYZE',version:2,requestId:'group-scan',nonce:'group-nonce'})).toMatchObject({ok:true,findingCount:2*offers,savedCount:offers===2?2:0,pageOnlyCount:2});
+ if(mode==='file'){expect(await call({type:'CLEARCHOICE_FILE_EXTRACT',version:2,epoch:0,requestId:'group-file'})).toMatchObject({batch:{findings:expect.any(Array)}});expect(await call({type:'CLEARCHOICE_FILE_PUBLISH',version:1,requestId:'group-file'})).toMatchObject({ok:true});}
+ await vi.waitFor(()=>expect(Array.from(document.querySelectorAll<HTMLElement>('aside,div')).find(el=>el.shadowRoot?.querySelector('[data-offer-group]'))).toBeDefined());
+ const host=Array.from(document.querySelectorAll<HTMLElement>('aside,div')).find(el=>el.shadowRoot?.querySelector('[data-offer-group]'))!;expect(host.shadowRoot!.querySelectorAll('[data-offer-group]')).toHaveLength(offers);expect(host.shadowRoot!.textContent).toContain('2 related signals');expect(host.shadowRoot!.querySelectorAll('.evidence,.excerpt')).toHaveLength(2*offers);
+ expect(chrome.storage.local.set).not.toHaveBeenCalled();
+});
+
+it('T04 regression: registered unbound Analyze is ignored before scan or side effects', async () => {
+  const { addListener, sendMessage } = installChrome();
+  document.body.innerHTML = betaCheckout;
+  await import('./index');
+  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_AUTO_STATUS' }));
+  sendMessage.mockClear();
+  const scan = vi.spyOn(document.body, 'childNodes', 'get');
+  const reply = vi.fn();
+  expect(addListener.mock.calls[0][0]({ type: 'CLEARCHOICE_ANALYZE' }, { id: 'extension' }, reply)).toBeUndefined();
+  await Promise.resolve();
+  expect(scan).not.toHaveBeenCalled();
+  expect(reply).not.toHaveBeenCalled();
+  expect(sendMessage).not.toHaveBeenCalled();
+  expect(chrome.storage.local.set).not.toHaveBeenCalled();
+  expect(ownedPanel()).toBeUndefined();
+  scan.mockRestore();
 });

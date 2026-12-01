@@ -1,0 +1,223 @@
+import { afterEach, expect, it, vi } from 'vitest';
+const addListener = vi.fn(), sendMessage = vi.fn(async (message: { type: string; requestId: string }) => message.type === 'CLEARCHOICE_FILE_ADMIT' ? { ok: true, requestId: message.requestId } : { ok: false });
+async function boot() {
+ vi.stubGlobal('location', { protocol: 'file:', origin: 'null' });
+ vi.stubGlobal('chrome', { runtime: { id: 'extension', onMessage: { addListener }, sendMessage } });
+ document.body.innerHTML = '<main><aside>Order summary — Subtotal: $24</aside><section>Membership renews automatically for $12 per month until cancelled.</section><section>Plan costs $99 per month card •••• 1234</section><button>Place order</button></main>';
+ await import('./index');
+}
+async function dispatch(message: unknown, sender = { id: 'extension' }) { return new Promise(resolve => addListener.mock.calls[0][0](message, sender, resolve)); }
+afterEach(() => { window.dispatchEvent(new Event('pagehide')); vi.useRealTimers(); vi.resetModules(); vi.unstubAllGlobals(); vi.clearAllMocks(); document.body.replaceChildren(); delete (window as Window & { __clearchoiceContentListenerInstalled__?: true }).__clearchoiceContentListenerInstalled__; });
+it('explicit file extraction returns only screened candidates without observer, panel or storage transport', async () => {
+ await boot(); const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'file-scan' });
+ expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: 2, findings: [{ screenedExcerpt: 'Membership renews automatically for $12 per month until cancelled.' }] } });
+ expect(JSON.stringify(result)).not.toMatch(/1234|selector|evidence|origin|file:/);
+ expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FILE_ADMIT', version: 1, requestId: 'file-scan' }); expect(document.querySelector('[data-clearchoice-panel]')).toBeNull();
+ expect(await dispatch({ type: 'CLEARCHOICE_FINDINGS_CHALLENGE', version: 1, requestId: 'file-scan', nonce: 'fresh' })).toMatchObject({ nonce: 'fresh' });
+ window.dispatchEvent(new PopStateEvent('popstate'));
+ expect(await dispatch({ type: 'CLEARCHOICE_FINDINGS_CHALLENGE', version: 1, requestId: 'file-scan', nonce: 'fresh' })).toEqual({ ok: false, error: 'request-failed' });
+ expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FILE_INVALIDATE', version: 1, requestId: 'file-scan' });
+});
+it.each(['pagehide', 'pageshow', 'hashchange', 'popstate'])('file %s invalidates challenge and cannot resume approval', async event => {
+ await boot(); await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'file-scan' });
+ window.dispatchEvent(new Event(event));
+ expect(await dispatch({ type: 'CLEARCHOICE_FINDINGS_CHALLENGE', version: 1, requestId: 'file-scan', nonce: 'fresh' })).toEqual({ ok: false, error: 'request-failed' });
+ expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FILE_INVALIDATE', version: 1, requestId: 'file-scan' });
+});
+it('screens the complete file source before truncation, including Windows paths', async () => {
+ await boot(); document.querySelector('section')!.textContent = 'Membership renews automatically for $12 per month until cancelled. ' + 'Ordinary prose '.repeat(20) + String.raw`C:\Users\Private\checkout`;
+ const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'file-scan' });
+ expect(result).toMatchObject({ status: 'supported', batch: { findings: [] } }); expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FILE_ADMIT', version: 1, requestId: 'file-scan' });
+});
+it.each(['CLEARCHOICE_ANALYZE', 'CLEARCHOICE_RESTORE', 'CLEARCHOICE_AUTO_START'])('file generic %s never starts persistence or page UI', async type => {
+ await boot(); expect(await dispatch(type === 'CLEARCHOICE_AUTO_START' ? { type, version: 1, generation: 1 } : type === 'CLEARCHOICE_ANALYZE' ? { type, requestId: 'file-scan', nonce: 'file-nonce' } : { type })).toEqual({ ok: false, error: 'request-failed' });
+ expect(sendMessage).not.toHaveBeenCalled(); expect(document.querySelector('[data-clearchoice-panel]')).toBeNull();
+});
+it('returns explicit unsupported file context with an empty batch', async () => {
+ await boot(); document.body.textContent = 'Ordinary information';
+ expect(await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'file-scan' })).toMatchObject({ status: 'unsupported-context', batch: { findings: [] } });
+});
+it('publishes screened text once, retires scan authority, and dismisses without touching host elements', async () => {
+ await boot(); const lookalike = document.createElement('div'); lookalike.dataset.clearchoicePanel = ''; document.body.append(lookalike);
+ await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'file-scan' });
+ expect(await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'wrong-id' })).toEqual({ ok: false, error: 'request-failed' });
+ expect(await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'file-scan' })).toEqual({ ok: true, requestId: 'file-scan' });
+ const host = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
+ expect(host.shadowRoot!.textContent).toContain('Membership renews automatically'); expect(host.shadowRoot!.textContent).not.toContain('1234');
+ expect(await dispatch({ type: 'CLEARCHOICE_FINDINGS_CHALLENGE', version: 1, requestId: 'file-scan', nonce: 'fresh' })).toEqual({ ok: false, error: 'request-failed' });
+ expect(await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'file-scan' })).toEqual({ ok: false, error: 'request-failed' });
+ host.shadowRoot!.querySelector('button')!.click(); expect(host.isConnected).toBe(false); expect(lookalike.isConnected).toBe(true);
+ expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FILE_INVALIDATE', version: 1, requestId: 'file-scan' });
+});
+it.each(['pagehide', 'popstate'])('published card is removed on %s without resurrection', async event => {
+ await boot(); await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'file-scan' });
+ await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'file-scan' });
+ const host = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
+ window.dispatchEvent(new Event(event)); expect(host.isConnected).toBe(false);
+ expect(await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'file-scan' })).toEqual({ ok: false, error: 'request-failed' });
+});
+it('only trusted extension clearance removes a passive card after worker recreation', async () => {
+ await boot(); await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'file-scan' });
+ await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'file-scan' });
+ const host = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
+ expect(await dispatch({ type: 'CLEARCHOICE_FILE_CLEAR_ALL', version: 1, epoch: 1 }, { id: 'other' })).toEqual({ ok: false, error: 'request-failed' });
+ expect(host.isConnected).toBe(true);
+ expect(await dispatch({ type: 'CLEARCHOICE_FILE_CLEAR_ALL', version: 1, epoch: 1 })).toEqual({ ok: true }); expect(host.isConnected).toBe(false);
+});
+it('renders unsupported context without inventing findings', async () => {
+ await boot(); document.body.textContent = 'Ordinary information';
+ await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'file-scan' });
+ expect(await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'file-scan' })).toEqual({ ok: true, requestId: 'file-scan' });
+ const host = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
+ expect(host.shadowRoot!.textContent).toContain('not a supported English checkout'); expect(host.shadowRoot!.querySelectorAll('li')).toHaveLength(0);
+});
+
+it.each(['clear', 'pagehide'])('pending admission cannot pass after %s', async mode => {
+ await boot(); let release!: () => void;
+ sendMessage.mockImplementationOnce(async message => { await new Promise<void>(resolve => { release = resolve; }); return { ok: true, requestId: message.requestId }; });
+ const pending = dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'file-scan' });
+ await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+ if (mode === 'clear') await dispatch({ type: 'CLEARCHOICE_FILE_CLEAR', version: 1, requestId: 'file-scan' });
+ else window.dispatchEvent(new Event('pagehide'));
+ release(); expect(await pending).toEqual({ ok: false, error: 'request-failed' });
+ expect(await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'file-scan' })).toEqual({ ok: false, error: 'request-failed' });
+});
+it('clear-all cancels a pending admission without trusting its epoch', async () => {
+ await boot(); let release!: () => void;
+ sendMessage.mockImplementationOnce(async message => { await new Promise<void>(resolve => { release = resolve; }); return { ok: true, requestId: message.requestId }; });
+ const pending = dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 2, requestId: 'file-scan' });
+ await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+ await dispatch({ type: 'CLEARCHOICE_FILE_CLEAR_ALL', version: 1, epoch: 1 });
+ release(); expect(await pending).toEqual({ ok: false, error: 'request-failed' });
+});
+it('deferred cleanup cannot remove a replacement card', async () => {
+ await boot();
+ await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'first' });
+ await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'first' });
+ let release!: () => void;
+ sendMessage.mockImplementationOnce(async () => { await new Promise<void>(resolve => { release = resolve; }); return { ok: false }; });
+ const pending = dispatch({ type: 'CLEARCHOICE_FILE_CLEAR_ALL', version: 1, epoch: 1 });
+ await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+ await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'second' });
+ await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'second' });
+ const host = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
+ release(); await pending; expect(host.isConnected).toBe(true);
+});
+it('failed validation transport clears the captured card', async () => {
+ await boot(); await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'first' });
+ await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'first' });
+ const host = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
+ sendMessage.mockRejectedValueOnce(new Error('transport'));
+ await dispatch({ type: 'CLEARCHOICE_FILE_CLEAR_ALL', version: 1, epoch: 1 }); expect(host.isConnected).toBe(false);
+});
+
+it('late keep reply cannot revive a dismissed card', async () => {
+ await boot(); await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'first' });
+ await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'first' });
+ const host = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
+ let release!: () => void;
+ sendMessage.mockImplementationOnce(async message => { await new Promise<void>(resolve => { release = resolve; }); return { ok: true, requestId: message.requestId }; });
+ const pending = dispatch({ type: 'CLEARCHOICE_FILE_CLEAR_ALL', version: 1, epoch: 1 });
+ await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+ host.shadowRoot!.querySelector('button')!.click(); release(); await pending;
+ expect(host.isConnected).toBe(false);
+});
+
+
+it('bounded cleanup times out a never-settling validation', async () => {
+ await boot(); await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'first' });
+ await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'first' });
+ const host = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
+ vi.useFakeTimers(); sendMessage.mockImplementationOnce(() => new Promise(() => {}));
+ let reply: unknown; void dispatch({ type: 'CLEARCHOICE_FILE_CLEAR_ALL', version: 1, epoch: 1 }).then(value => { reply = value; });
+ await vi.advanceTimersByTimeAsync(1001);
+ expect(host.isConnected).toBe(false); expect(reply).toEqual({ ok: true });
+});
+
+it('clear-all fences pending admission even with a card and delayed validation', async () => {
+ await boot(); await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'first' });
+ await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'first' });
+ let releaseAdmission!: (value: { ok: boolean; requestId: string }) => void;
+ let releaseValidation!: (value: { ok: boolean }) => void;
+ sendMessage.mockImplementationOnce(() => new Promise(resolve => { releaseAdmission = resolve; }));
+ const admission = dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'second' });
+ sendMessage.mockImplementationOnce(() => new Promise(resolve => { releaseValidation = resolve; }));
+ const cleanup = dispatch({ type: 'CLEARCHOICE_FILE_CLEAR_ALL', version: 1, epoch: 1 });
+ releaseAdmission({ ok: true, requestId: 'second' });
+ expect(await admission).toEqual({ ok: false, error: 'request-failed' });
+ releaseValidation({ ok: false }); await cleanup;
+ expect(await dispatch({ type: 'CLEARCHOICE_FINDINGS_CHALLENGE', version: 1, requestId: 'second', nonce: 'fresh' })).toEqual({ ok: false, error: 'request-failed' });
+});
+
+
+it.each([true, false])('late validation %s after timeout cannot affect a fresh card', async keep => {
+ await boot(); await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'first' });
+ await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'first' });
+ const first = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
+ vi.useFakeTimers(); let release!: (value: { ok: boolean; requestId: string }) => void;
+ sendMessage.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+ const cleanup = dispatch({ type: 'CLEARCHOICE_FILE_CLEAR_ALL', version: 1, epoch: 1 });
+ await vi.advanceTimersByTimeAsync(1001); expect(await cleanup).toEqual({ ok: true }); expect(first.isConnected).toBe(false);
+ await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'fresh' });
+ await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'fresh' });
+ const fresh = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
+ release({ ok: keep, requestId: 'first' }); await Promise.resolve();
+ expect(first.isConnected).toBe(false); expect(fresh.isConnected).toBe(true); expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each(['replacement', 'dismissal', 'pagehide'])('cleanup timer is cancelled on %s before validation settles', async action => {
+ await boot(); await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'first' });
+ await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'first' });
+ const first = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
+ vi.useFakeTimers(); let reject!: (reason: Error) => void;
+ sendMessage.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+ const cleanup = dispatch({ type: 'CLEARCHOICE_FILE_CLEAR_ALL', version: 1, epoch: 1 });
+ if (action === 'replacement') {
+  await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'fresh' });
+  await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'fresh' });
+ } else if (action === 'dismissal') first.shadowRoot!.querySelector('button')!.click();
+ else window.dispatchEvent(new Event('pagehide'));
+ expect(await cleanup).toEqual({ ok: true }); expect(vi.getTimerCount()).toBe(0);
+ reject(new Error('late transport failure')); await vi.advanceTimersByTimeAsync(1001);
+ expect(first.isConnected).toBe(false);
+ if (action === 'replacement') expect(Array.from(document.querySelectorAll('div')).some(el => !!el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))).toBe(true);
+});
+
+it('successful cleanup validation cancels its timer and retains its captured card', async () => {
+ await boot(); await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'first' });
+ await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'first' });
+ const first = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
+ vi.useFakeTimers(); sendMessage.mockResolvedValueOnce({ ok: true, requestId: 'first' });
+ expect(await dispatch({ type: 'CLEARCHOICE_FILE_CLEAR_ALL', version: 1, epoch: 1 })).toEqual({ ok: true });
+ expect(first.isConnected).toBe(true); expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([
+ ['backslash', String.raw`C:\private\secret`], ['url', 'https://private.example/path'], ['format-control', '\u200b'], ['sensitive', 'card 4111 1111 1111 1111'], ['overlength', 'ordinary '.repeat(240)],
+])('v2 rejects %s anywhere in original full source', async (_label, tail) => {
+ await boot(); document.querySelector('section')!.textContent = 'Membership renews automatically for $12/mo until cancelled. ' + 'Ordinary prose '.repeat(12) + tail;
+ const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 2, epoch: 0, requestId: 'file-scan' });
+ expect(result).toMatchObject({ version: 2, batch: { version: 3, findings: [] } });
+});
+it('v2 delivers slash evidence and leaves form values untouched', async () => {
+ await boot(); document.querySelector('section')!.textContent = 'Membership renews automatically for $12/mo until cancelled.';
+ const input = document.createElement('input'); input.value = 'private value'; document.querySelector('main')!.append(input);
+ const getter = vi.spyOn(input, 'value', 'get');
+ const before = document.querySelector('main')!.innerHTML;
+ const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 2, epoch: 0, requestId: 'file-scan' });
+ expect(result).toMatchObject({ version: 2, batch: { version: 3, findings: [{ screenedExcerpt: 'Membership renews automatically for $12/mo until cancelled.' }] } });
+ expect(getter).not.toHaveBeenCalled(); expect(document.querySelector('main')!.innerHTML).toBe(before);
+});
+
+it('live producer rejects a provenance source longer than 2048 even when the visible excerpt is safe', async () => {
+ const { recordSources } = await import('../core/source-provenance'); const { buildLiveFindingBatchWithSources } = await import('./candidates');
+ const finding = recordSources({ id: 'test', kind: 'recurring-charge', reason: 'price-cadence', severity: 'notice', title: 'test', explanation: 'test', selector: 'test', evidence: 'Membership renews for $12/mo' }, ['Membership renews for $12/mo ' + 'ordinary '.repeat(240)]);
+ expect((await buildLiveFindingBatchWithSources([finding], 'file-scan')).batch.findings).toEqual([]);
+});
+
+it('T04 regression: file ignores unbound Analyze without persistence or page UI', async () => {
+ await boot(); const reply = vi.fn();
+ expect(addListener.mock.calls[0][0]({ type: 'CLEARCHOICE_ANALYZE' }, { id: 'extension' }, reply)).toBeUndefined();
+ await Promise.resolve(); expect(reply).not.toHaveBeenCalled();
+ expect(sendMessage).not.toHaveBeenCalled(); expect(document.querySelector('[data-clearchoice-panel]')).toBeNull();
+});

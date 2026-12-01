@@ -30,7 +30,7 @@ section { margin-top: var(--space-large); padding-top: var(--space-medium); bord
 section > p:first-of-type { color: var(--text-muted); }
 .site-detection { margin-top: var(--space-medium); padding: 12px; border: 1px solid var(--divider); border-radius: 10px; background: var(--surface-muted); }
 details { margin-bottom: var(--space-small); }
-summary { cursor: pointer; font-weight: 600; min-height: 44px; padding: 11px 0; overflow-wrap: anywhere; }
+summary { scroll-margin: 8px; cursor: pointer; font-weight: 600; min-height: 44px; padding: 11px 0; overflow-wrap: anywhere; }
 details p { margin: 0 0 12px; color: var(--text-muted); }
 button, select, input, textarea {
   font: inherit;
@@ -47,6 +47,8 @@ button { cursor: pointer; font-weight: 600; white-space: normal; overflow-wrap: 
 .actions button { margin: 0; }
 [data-action="analyze"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); flex: 1 1 160px; }
 [data-action="restore"] { flex: 1 1 12rem; }
+.file-analysis [data-file-analyze] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.file-analysis li { margin-block: 8px; overflow-wrap: anywhere; }
 button:hover:not(:disabled) { border-color: var(--focus); }
 button:disabled, select:disabled { cursor: default; opacity: .65; }
 input, textarea { display: block; width: 100%; }
@@ -84,6 +86,43 @@ label { display: block; font-weight: 600; margin-top: 12px; }
 }
 
 /* Quiet utility: restrained surfaces, visible actions, no entrance motion. */
+:root { --accent-hover: #07594f; --accent-pressed: #064b43; }
+.popup-header { padding-bottom: 2px; }
+h1 { font-size: 1.7rem; line-height: 1.2; letter-spacing: -.03em; }
+h2 { font-size: 1.2rem; font-weight: 650; }
+p { text-wrap: pretty; }
+.actions { gap: 10px; }
+.actions button { padding-inline: 16px; }
+[data-action="analyze"] { flex-grow: 1.2; }
+[data-analysis-status] { color: var(--text-muted); }
+.site-detection { padding: 14px; border-radius: 12px; }
+.site-detection h2 { font-size: 1.075rem; font-weight: 650; }
+.site-detection > p { margin-block: 8px 12px; }
+/* Browser permission and per-site approval remain separate, visible sections.
+   An open surface makes setup secondary without concealing its scope. */
+.site-detection[aria-label="Website access"] {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--divider);
+  border-radius: 0;
+  padding: 16px 0 0;
+  margin-top: 20px;
+}
+.site-detection[aria-label="Website access"] > details { margin-top: 4px; }
+summary { color: var(--text-muted); }
+summary:hover { color: var(--accent); }
+button { transition: background-color 100ms ease-out, border-color 100ms ease-out; }
+button:disabled, select:disabled { opacity: 1; color: var(--text-muted); background: var(--surface-muted); border-color: var(--divider); }
+[aria-busy="true"] { cursor: progress; }
+[data-subscription-list] article { border-radius: 12px; padding: 16px; }
+[data-subscription-list] article h3 { font-weight: 650; }
+.subscription-amount, [role="status"] { font-variant-numeric: tabular-nums; }
+@media (prefers-color-scheme: dark) {
+  :root { --accent-hover: #91e2d3; --accent-pressed: #a8ecdf; }
+}
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
+}
 :root { --danger: #a52828; }
 h3 { margin: 0 0 .5rem; }
 h1, h2, h3 { text-wrap: balance; }
@@ -93,8 +132,8 @@ button:active:not(:disabled) { background: var(--divider); border-color: var(--f
 [data-action="analyze"], [data-subscription-editor] button[type="submit"] {
   background: var(--accent); color: var(--accent-text); border-color: var(--accent);
 }
-[data-action="analyze"]:hover:not(:disabled), [data-subscription-editor] button[type="submit"]:hover:not(:disabled) { background: var(--accent); outline: 1px solid var(--accent); }
-[data-action="analyze"]:active:not(:disabled), [data-subscription-editor] button[type="submit"]:active:not(:disabled) { outline: 2px solid var(--accent); }
+[data-action="analyze"]:hover:not(:disabled), [data-subscription-editor] button[type="submit"]:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+[data-action="analyze"]:active:not(:disabled), [data-subscription-editor] button[type="submit"]:active:not(:disabled) { background: var(--accent-pressed); border-color: var(--accent-pressed); }
 [data-subscription-action="confirm-delete"], [data-action="review-delete"], [data-action="retention-apply"] { color: var(--danger); border-color: var(--danger); }
 [data-subscription-list] article > p:not(.subscription-amount) { color: var(--text-muted); }
 .subscription-amount { font-weight: 600; }
@@ -109,9 +148,22 @@ button:active:not(:disabled) { background: var(--divider); border-color: var(--f
 [data-field-error] { display: block; color: var(--danger); font-weight: 400; margin: .25rem 0 .75rem; overflow-wrap: anywhere; }
 [aria-invalid="true"] { border-color: var(--danger); }
 [hidden] { display: none !important; }
+.policy-opt-in { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 0 8px; cursor: pointer; }
+.policy-opt-in input { width: 44px; height: 44px; min-height: 44px; flex: 0 0 44px; padding: 10px; margin: 0; accent-color: var(--accent); }
+.policy-settings [data-policy-site]:empty { display: none; }
 @media (prefers-color-scheme: dark) { :root { --danger: #ffb4ab; } }
 @media (forced-colors: active) {
-  :root { --surface: Canvas; --surface-muted: Canvas; --text-muted: CanvasText; --border: ButtonText; --divider: CanvasText; --accent: Highlight; --accent-text: HighlightText; --focus: Highlight; --danger: LinkText; }
+  :root { --surface: Canvas; --surface-muted: Canvas; --text-muted: CanvasText; --border: ButtonText; --divider: CanvasText; --accent: Highlight; --accent-hover: Highlight; --accent-pressed: Highlight; --accent-text: HighlightText; --focus: Highlight; --danger: LinkText; }
   button:disabled, select:disabled { opacity: 1; color: GrayText; border-color: GrayText; }
   button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible { outline-color: Highlight; }
 }
+
+/* Compact review hierarchy; retain all existing controls and disclosures. */
+body { width: 384px; }
+main { padding: 16px; }
+h1 { font-size: 1.3rem; letter-spacing: 0; }
+h2 { font-size: 1.1rem; }
+.site-detection, .site-detection[aria-label="Website access"] { background: transparent; border: 0; border-top: 1px solid var(--divider); border-radius: 0; padding: 14px 0 0; margin-top: 16px; }
+[data-subscription-list] article, [data-review-items] li { background: transparent; border: 0; border-top: 1px solid var(--divider); border-radius: 0; padding: 12px 0; }
+@media (max-width: 360px) { main { padding: 12px; } }
+

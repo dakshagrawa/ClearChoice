@@ -6,6 +6,38 @@ const ACCOUNT_NUMBER = /\b(?:account|acct)\s*(?:number|no\.?|#)?\s*[:#-]?\s*\d(?
 const BANK_OR_ROUTING_NUMBER = /\b(?:bank|routing)\s*(?:account\s*)?(?:number|no\.?)?\s*[:#-]?\s*\d(?:[ -]?\d){3,}\b/i;
 const SECURITY_CODE = /\b(?:cvv2?|cvc|security[\s-]*code)\b\s*(?:[:#-]\s*)?\d{3,4}\b/i;
 
+// Only explicit labels plus delimiters are in scope. Inspect one complete,
+// bounded identifier-like value, not an arbitrary span of visible prose.
+function hasLabeledPrivateValue(text: string): boolean {
+  const labels = /\b(?:account\s+number|access\s+token)\s*[:=#]/gi;
+  const word = (c: string) => /^[a-z0-9]$/i.test(c);
+  const part = (c: string) => /^[a-z0-9_+\/=\-]$/i.test(c);
+  const space = (c: string) => /^\s$/.test(c);
+  const terminal = (c: string) => /^[.,;:!?\])}]$/.test(c);
+  const quotes: Record<string, string> = { '"': '"', "'": "'", '“': '”', '‘': '’' };
+  for (const match of text.matchAll(labels)) {
+    let i = match.index! + match[0].length;
+    while (i < text.length && space(text[i])) i++;
+    const close = quotes[text[i]];
+    if (close) i++;
+    if (i >= text.length || !part(text[i])) continue;
+    let length = 0;
+    let hasWord = false;
+    while (i < text.length && (part(text[i]) || (text[i] === '.' && word(text[i + 1] ?? '')))) {
+      if (++length > 128) return true; // Reject oversized values, never truncate.
+      hasWord ||= word(text[i]);
+      i++;
+    }
+    if (!hasWord) continue;
+    if (close && text[i] === close) return true;
+    else if (close && /["'“”‘’]/.test(text[i] ?? '')) return true;
+    else if (close && i < text.length && !space(text[i]) && !terminal(text[i])) continue;
+    while (i < text.length && space(text[i])) i++;
+    if (i === text.length || terminal(text[i])) return true;
+  }
+  return false;
+}
+
 /**
  * Returns true when a static-text candidate could expose display-sensitive data.
  * Callers must discard the complete candidate rather than redact or retain it.
@@ -18,4 +50,10 @@ export function hasSensitiveDisplayData(text: string): boolean {
     || ACCOUNT_NUMBER.test(text)
     || BANK_OR_ROUTING_NUMBER.test(text)
     || SECURITY_CODE.test(text);
+}
+
+
+/** Strict admission for new evidence; historical decoding remains unchanged. */
+export function hasSensitiveEvidence(text: string): boolean {
+  return hasSensitiveDisplayData(text) || hasLabeledPrivateValue(text);
 }

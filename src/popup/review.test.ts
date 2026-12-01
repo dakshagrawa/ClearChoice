@@ -3,11 +3,16 @@ import type { ReviewItem } from '../shared/messages';
 
 const item = (id = 'legacy-record'): ReviewItem => ({ id, origin: 'https://shop.test', kind: 'recurring-charge', reason: 'renewal-language', screenedExcerpt: 'Renews monthly for $10.00', firstSeen: '2026-09-28T00:00:00.000Z', latestSeen: '2026-09-28T01:00:00.000Z', status: 'needs-review' });
 const page = (findings = [item()], total = findings.length, offset = 0) => ({ type: 'CLEARCHOICE_REVIEW_LIST', version: 1, offset, total, needsReviewCount: total, retentionPolicy: 30, findings });
+const readOnlyMessage = (message: Record<string, unknown>) => message.type === 'CLEARCHOICE_REVIEW_LIST'
+  || message.type === 'CLEARCHOICE_SUBSCRIPTION_LIST' || message.type === 'CLEARCHOICE_BROWSER_ACCESS_STATUS' || message.type === 'CLEARCHOICE_POLICY_GET';
 async function setup(handler: (message: Record<string, unknown>) => unknown = () => page()) {
   vi.resetModules();
   document.body.innerHTML = '<div id="app"></div>';
-  const sendMessage = vi.fn((message: Record<string, unknown>) => message.type === 'CLEARCHOICE_SUBSCRIPTION_LIST'
-    ? { type: message.type, version: 1, subscriptions: [] } : handler(message));
+  const sendMessage = vi.fn((message: Record<string, unknown>) => message.type === 'CLEARCHOICE_POLICY_GET'
+    ? { type: message.type, version: 1, policy: { version: 2, global: 'unset', futureSites: 'ask', generation: 1, sites: {}, grants: {} } }
+    : message.type === 'CLEARCHOICE_BROWSER_ACCESS_STATUS'
+    ? { permitted: false } : message.type === 'CLEARCHOICE_SUBSCRIPTION_LIST'
+      ? { type: message.type, version: 1, subscriptions: [] } : handler(message));
   vi.stubGlobal('chrome', { tabs: { query: vi.fn().mockRejectedValue(new Error('restricted')) }, runtime: { sendMessage } });
   await import('./main');
   return sendMessage;
@@ -105,7 +110,7 @@ it.each(['review-mark', 'review-delete'])('keeps records unchanged during %s fai
   expect(button('review-refresh').disabled).toBe(true);
   expect(document.querySelector('[data-review-id]')).not.toBeNull();
   button(action).click();
-  expect(send.mock.calls.filter(([message]) => message.type !== 'CLEARCHOICE_REVIEW_LIST' && message.type !== 'CLEARCHOICE_SUBSCRIPTION_LIST')).toHaveLength(1);
+  expect(send.mock.calls.filter(([message]) => !readOnlyMessage(message))).toHaveLength(1);
   finish({ ok: false, error: 'request-failed' });
   await vi.waitFor(() => expect(document.querySelector('[data-review-status]')?.textContent).toContain('Could not save'));
   expect(document.querySelector('[data-review-id]')?.textContent).toContain('Needs review');
@@ -250,7 +255,7 @@ it('loads local review history independently of unavailable site detection and n
   expect(record?.querySelector('time[datetime="2026-09-28T01:00:00.000Z"]')).not.toBeNull();
   expect(record?.textContent).toContain('Needs review');
   expect(document.body.textContent).toContain('not confirmed subscriptions');
-  expect(send.mock.calls.every(([message]) => message.type === 'CLEARCHOICE_REVIEW_LIST' || message.type === 'CLEARCHOICE_SUBSCRIPTION_LIST')).toBe(true);
+  expect(send.mock.calls.every(([message]) => readOnlyMessage(message))).toBe(true);
   expect(button('analyze')).toBe(document.querySelector('button'));
 });
 

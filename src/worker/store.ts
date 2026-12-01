@@ -6,6 +6,7 @@ import type { FindingRecord, RetentionPolicy } from '../shared/models';
 import { loadReviewStoreState } from '../shared/storage';
 import type { BatchReceipt } from '../shared/storage';
 import { semanticFingerprint } from '../shared/semantic-fingerprint';
+import type { FindingDto } from '../shared/finding-dto';
 
 export interface WorkerStoreOptions {
   now?: () => Date;
@@ -146,19 +147,31 @@ export function createWorkerStore(options: WorkerStoreOptions = {}) {
       return enqueue(async () => {
         if (!isFindingsBatchRequest(request)) throw new NonRetryableFindingError('Invalid findings batch');
         if (!canonicalOrigin(origin)) throw new NonRetryableFindingError('Invalid canonical origin');
-        // Authenticate every DTO before any read/write, including receipt replays.
+        // Materialize screened candidates and authenticate legacy DTOs inside the queue,
+        // before any storage access (including replay). Never trust caller-owned v2 identity.
+        const findings: FindingDto[] = [];
+        const ordinals = new Map<string, number>();
         for (const finding of request.findings) {
-          if (finding.opaqueFingerprint !== await semanticFingerprint(finding))
-            throw new NonRetryableFindingError('Invalid semantic fingerprint');
+          const opaqueFingerprint = await semanticFingerprint(finding);
+          if (request.version === 1) {
+            const legacy = finding as FindingDto;
+            if (legacy.opaqueFingerprint !== opaqueFingerprint)
+              throw new NonRetryableFindingError('Invalid semantic fingerprint');
+            findings.push(legacy);
+          } else {
+            const ordinal = (ordinals.get(opaqueFingerprint) ?? 0) + 1;
+            ordinals.set(opaqueFingerprint, ordinal);
+            findings.push({ ...finding, version: 1, opaqueFingerprint, ordinal });
+          }
         }
-        const identities = request.findings.map((finding) => `${finding.opaqueFingerprint}:${finding.ordinal}`);
+        const identities = findings.map((finding) => `${finding.opaqueFingerprint}:${finding.ordinal}`);
         if (new Set(identities).size !== identities.length) throw new NonRetryableFindingError('Duplicate finding identity');
         // Digest all validated DTO fields in wire order, not a sorted or lossy subset.
-        const digest = await sha256([origin, request.findings.map((finding) => [
+        const digest = await sha256([origin, findings.map((finding) => [
           finding.version, finding.requestId, finding.kind, finding.reason,
           finding.screenedExcerpt, finding.opaqueFingerprint, finding.ordinal,
         ])]);
-        const ids: string[] = await Promise.all(request.findings.map(async (finding) =>
+        const ids: string[] = await Promise.all(findings.map(async (finding) =>
           `f_${await sha256([origin, finding.opaqueFingerprint, finding.ordinal])}`));
         const { state, receipts } = await loadReviewStoreState();
         const prior = receipts.find((entry) => entry.requestId === request.requestId);
@@ -174,7 +187,7 @@ export function createWorkerStore(options: WorkerStoreOptions = {}) {
         const timestamp = now.toISOString();
         const reviewHistory: FindingRecord[] = retained(state.reviewHistory, state.retentionPolicy, now.getTime())
           .map((entry) => ({ ...entry }));
-        for (const [index, finding] of request.findings.entries()) {
+        for (const [index, finding] of findings.entries()) {
           const id = ids[index];
           const current: FindingRecord | undefined = reviewHistory.find((entry) => entry.id === id);
           if (current) {

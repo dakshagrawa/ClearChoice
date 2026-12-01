@@ -78,3 +78,24 @@ button:active { background: #d0d7de; }
   .evidence { background: Canvas; border-color: CanvasText; }
   .reason { color: CanvasText; }
 }
+
+/* Compact review: one surface, divided disclosure rows. */
+.clearchoice-panel { width: min(384px, calc(100vw - 24px)); right: 12px; bottom: 12px; padding: 14px 16px; max-height: calc(100dvh - 24px); }
+.clearchoice-header { align-items: center; gap: 4px; padding-bottom: 8px; }
+.clearchoice-header h2 { flex: 1; padding: 0; }
+.clearchoice-header button { padding-inline: 8px; }
+.clearchoice-body article { border-bottom: 1px solid #c7ccd3; }
+.clearchoice-body h3 { margin: 0; }
+.disclosure { width: 100%; text-align: left; border: 0; border-radius: 0; background: transparent; color: inherit; font-size: 14px; font-weight: 650; padding: 12px 0; }
+.disclosure::after { content: '⌄'; float: right; }
+.disclosure[aria-expanded="true"]::after { content: '⌃'; }
+.clearchoice-body article > div { padding: 0 0 14px; }
+.evidence { border: 0; border-left: 2px solid #83929a; border-radius: 0; padding: 2px 0 2px 12px; background: transparent; }
+[data-inspection-scope] { font-size: 12px; margin-top: 14px; }
+.clearchoice-chip { position: fixed; right: 12px; bottom: 12px; z-index: 2147483647; }
+[hidden] { display: none !important; }
+@media (prefers-color-scheme: dark) {
+  .clearchoice-body article { border-color: #626971; }
+  .disclosure, .evidence { background: transparent; color: inherit; }
+}
+
