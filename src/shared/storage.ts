@@ -35,12 +35,27 @@ export async function loadGrantState(): Promise<GrantState> {
   return stored.grantState;
 }
 
+/** Compare validated policy values, not the insertion order returned by storage. */
+function sameGrantState(a: GrantState, b: GrantState): boolean {
+  const sameKeys = (left: object, right: object): boolean =>
+    Object.keys(left).length === Object.keys(right).length
+    && Object.keys(left).every((key) => Object.hasOwn(right, key));
+  return a.version === b.version && a.global === b.global && a.futureSites === b.futureSites
+    && a.generation === b.generation && sameKeys(a.sites, b.sites) && sameKeys(a.grants, b.grants)
+    && Object.keys(a.sites).every((origin) => a.sites[origin].decision === b.sites[origin].decision
+      && a.sites[origin].generation === b.sites[origin].generation)
+    && Object.keys(a.grants).every((origin) => a.grants[origin].enabled === b.grants[origin].enabled
+      && a.grants[origin].generation === b.grants[origin].generation
+      && Object.hasOwn(a.grants[origin], 'provisional') === Object.hasOwn(b.grants[origin], 'provisional')
+      && a.grants[origin].provisional === b.grants[origin].provisional);
+}
+
 export async function saveGrantState(state: GrantState, beforeWrite?: () => boolean): Promise<void> {
   if (!isGrantState(state)) throw new Error('Invalid grant state');
   if (beforeWrite && !beforeWrite()) throw new Error('Consent changed');
   await chrome.storage.local.set({ grantState: state });
   const readback = await loadGrantState();
-  if (JSON.stringify(readback) !== JSON.stringify(state)) throw new Error('Unconfirmed grant state write');
+  if (!sameGrantState(readback, state)) throw new Error('Unconfirmed grant state write');
 }
 
 export interface LocalState {
