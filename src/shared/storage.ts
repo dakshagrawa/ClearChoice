@@ -35,8 +35,9 @@ export async function loadGrantState(): Promise<GrantState> {
   return stored.grantState;
 }
 
-export async function saveGrantState(state: GrantState): Promise<void> {
+export async function saveGrantState(state: GrantState, beforeWrite?: () => boolean): Promise<void> {
   if (!isGrantState(state)) throw new Error('Invalid grant state');
+  if (beforeWrite && !beforeWrite()) throw new Error('Consent changed');
   await chrome.storage.local.set({ grantState: state });
   const readback = await loadGrantState();
   if (JSON.stringify(readback) !== JSON.stringify(state)) throw new Error('Unconfirmed grant state write');

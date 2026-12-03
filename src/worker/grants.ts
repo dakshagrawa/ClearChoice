@@ -8,12 +8,12 @@ type Queue = Pick<ReturnType<typeof createWorkerStore>, 'enqueue'>;
 const prefix = 'clearchoice-site-';
 const match = (origin: string) => `${origin}/*`;
 
-async function saveGrantState(state: GrantState): Promise<void> {
+async function saveGrantState(state: GrantState, beforeWrite?: () => boolean): Promise<void> {
   // Chrome returns origin dictionaries in key order. Keep their wire order
   // canonical so strict persisted readback does not reject a new earlier origin.
   const ordered = <T>(entries: Record<string, T>): Record<string, T> =>
     Object.fromEntries(Object.entries(entries).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
-  await saveStoredGrantState({ ...state, sites: ordered(state.sites), grants: ordered(state.grants) });
+  await saveStoredGrantState({ ...state, sites: ordered(state.sites), grants: ordered(state.grants) }, beforeWrite);
 }
 
 async function scriptId(origin: string): Promise<string> {
@@ -184,11 +184,11 @@ export function createGrantManager(store: Queue) {
         let persistenceFailed = false;
         try {
           next = { ...state, ...change, generation: nextGeneration(state.generation) };
-          await saveGrantState(next); known = next;
+          const current = () => change.global !== 'on' || globalDenial === denialAtInvocation;
+          await saveGrantState(next, current);
+          known = next;
         }
         catch (error) { persistenceFailed = true; persistenceFailure = error; }
-        // Only this On intent may release the denial it observed, never a newer Off.
-        if (change.global === 'on' && !persistenceFailed && globalDenial === denialAtInvocation) globalVeto = false;
         if (change.global === 'off') {
           // These cleanups can write uncertainty blocks; keep them sequential even
           // inside our single outer queue callback to avoid stale-envelope races.
@@ -216,7 +216,13 @@ export function createGrantManager(store: Queue) {
           if (cleanupFailed) throw new Error('Revocation cleanup failed');
         }
         if (persistenceFailed) throw persistenceFailure;
-        return await readState();
+        const result = await readState();
+        // A persisted write alone does not authorize scanning; confirm the final policy.
+        if (change.global === 'on') {
+          if (globalDenial !== denialAtInvocation || result.global !== 'on' || result.generation !== next.generation) throw new Error('Consent changed');
+          globalVeto = false;
+        }
+        return result;
       });
     },
     /** Caller must hold exact-origin permission; newly enabled grants require completeEnable after bootstrap. */

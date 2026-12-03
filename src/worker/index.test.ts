@@ -98,6 +98,57 @@ it('Off listener bypasses a stuck mutation queue and immediately vetoes enable',
   await vi.waitFor(() => expect(state.grantState).toMatchObject({ global: 'off' }));
 });
 
+it('forward order: a newer Off cancels an older On paused before its storage validation', async () => {
+  await boot();
+  let release!: () => void;
+  get.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve({ ...state }); }));
+  const firstOn = dispatch(onRequest, popup);
+  await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+  const before = set.mock.calls.length;
+  const off = dispatch(offRequest, popup);
+  expect(await dispatch({ type: 'CLEARCHOICE_SITE_ENABLE', origin: 'https://merchant.test', tabId: 42 }, popup))
+    .toEqual({ ok: false, error: 'request-failed' });
+  release();
+  expect(await firstOn).toEqual({ ok: false, error: 'request-failed' });
+  expect(await off).toMatchObject({ policy: { global: 'off' } });
+  expect(set.mock.calls.slice(before).some(([value]) => value.grantState?.global === 'on')).toBe(false);
+});
+
+it('forward order: an already dispatched On write cannot acknowledge after a newer Off', async () => {
+  await boot();
+  let release!: () => void;
+  set.mockImplementationOnce(async (value: Record<string, unknown>) => {
+    await new Promise<void>(resolve => { release = resolve; });
+    Object.assign(state, structuredClone(value));
+  });
+  const on = dispatch(onRequest, popup);
+  await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+  const off = dispatch(offRequest, popup);
+  expect(await dispatch({ type: 'CLEARCHOICE_SITE_ENABLE', origin: 'https://merchant.test', tabId: 42 }, popup))
+    .toEqual({ ok: false, error: 'request-failed' });
+  release();
+  expect(await on).toEqual({ ok: false, error: 'request-failed' });
+  expect(await off).toMatchObject({ policy: { global: 'off' } });
+  expect(state.grantState).toMatchObject({ global: 'off' });
+});
+
+it('forward order: an Off read fault cannot let an older pending On write or remove the veto', async () => {
+  await boot();
+  let release!: () => void;
+  get.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve({ ...state }); }));
+  const on = dispatch(onRequest, popup);
+  await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+  const before = set.mock.calls.length;
+  get.mockRejectedValueOnce(new Error('Off read fault'));
+  const off = dispatch(offRequest, popup);
+  release();
+  expect(await on).toEqual({ ok: false, error: 'request-failed' });
+  expect(await off).toEqual({ ok: false, error: 'revocation-unsafe' });
+  expect(set.mock.calls.slice(before).some(([value]) => value.grantState?.global === 'on')).toBe(false);
+  expect(await dispatch({ type: 'CLEARCHOICE_SITE_ENABLE', origin: 'https://merchant.test', tabId: 42 }, popup))
+    .toEqual({ ok: false, error: 'request-failed' });
+});
+
 it('Off listener reserves On before Off before later On and fences delayed cleanup', async () => {
   await boot();
   let release!: () => void;
@@ -2475,4 +2526,21 @@ it('registered mixed legacy and new category saves only the strict legacy subset
  expect(readback.state.reviewHistory[0].kind).toBe('recurring-charge');expect(JSON.stringify(readback)).not.toContain('A service fee');
  expect(document.querySelector<HTMLElement>('[data-clearchoice-panel]')?.shadowRoot?.querySelectorAll('article')).toHaveLength(2);
  window.dispatchEvent(new Event('pagehide'));vi.restoreAllMocks();
+});
+
+it('forward final read: unacknowledged On does not allow browser access', async () => {
+  await boot();
+  expect(await dispatch(offRequest, popup)).toMatchObject({ policy: { global: 'off' } });
+  permissionRequest.mockResolvedValueOnce(false);
+  set.mockImplementationOnce(async (value: Record<string, unknown>) => {
+    Object.assign(state, structuredClone(value));
+    get.mockImplementationOnce(async () => ({ ...state }))
+      .mockRejectedValueOnce(new Error('final policy confirmation unavailable'));
+  });
+  expect(await dispatch(onRequest, popup)).toEqual({ ok: false, error: 'request-failed' });
+  expect(state.grantState).toMatchObject({ global: 'on' }); // the earlier write did persist
+  const reply = await dispatch({ type: 'CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION', origin: 'https://merchant.test', tabId: 42 }, popup);
+  expect(permissionRequest, 'failed On readback must not allow a browser permission request').not.toHaveBeenCalled();
+  expect(reply).toEqual({ ok: false, error: 'request-failed' });
+  expect(registeredScripts).toHaveLength(0);
 });
