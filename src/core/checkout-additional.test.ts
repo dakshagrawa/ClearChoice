@@ -28,7 +28,7 @@ describe('complete-source safety and boundary', () => {
   });
   it('bounds before calling any screen', () => {
     const url = vi.spyOn(evidenceSafety, 'hasUnsafeFindingEvidenceUrlText');
-    const secret = vi.spyOn(sensitive, 'hasSensitiveDisplayData');
+    const secret = vi.spyOn(sensitive, 'hasSensitiveEvidence');
     parseAdditionalObservationText('x'.repeat(2049));
     expect(url).not.toHaveBeenCalled();
     expect(secret).not.toHaveBeenCalled();
@@ -36,11 +36,13 @@ describe('complete-source safety and boundary', () => {
   });
   it('passes complete unmodified input to both independent screens', () => {
     const url = vi.spyOn(evidenceSafety, 'hasUnsafeFindingEvidenceUrlText');
-    const secret = vi.spyOn(sensitive, 'hasSensitiveDisplayData');
+    const secret = vi.spyOn(sensitive, 'hasSensitiveEvidence');
     const text = source + ' '.repeat(180);
     parseAdditionalObservationText(text);
     expect(url).toHaveBeenCalledWith(text);
     expect(secret).toHaveBeenCalledWith(text);
+    expect(url).toHaveBeenCalledTimes(1);
+    expect(secret).toHaveBeenCalledTimes(1);
     url.mockRestore(); secret.mockRestore();
   });
   it.each([
