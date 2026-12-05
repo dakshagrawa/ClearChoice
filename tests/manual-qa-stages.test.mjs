@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
 import { runInNewContext } from 'node:vm';
+import { createDefaultConsentPolicy } from '../src/shared/consent-policy';
 const validate = runInNewContext(await storageValidatorSource(), { Intl, URL });
 import { MIXED_EVIDENCE, WORKFLOW_PREDICATES } from '../scripts/active-tab-qa.mjs';
 import { createManualActiveTabQaMarker, runFinalCheckpoints } from '../scripts/manual-active-tab-qa.mjs';
@@ -109,6 +110,31 @@ test('pristine and genuine initialized schemas yield only predicates and counts'
     expect(Object.values(after).every((value) => typeof value === 'boolean' || typeof value === 'number')).toBe(true);
     state.reviewHistory = [{}];
     await expect(observeCleanState(api, 'compare', url, host)).rejects.toThrow();
+  }
+});
+
+test('serialized clean observer accepts the worker default current consent policy', async () => {
+  const state = { version: 1, reviewHistory: [], subscriptions: [], grantState: createDefaultConsentPolicy() };
+  const observer = runInNewContext(`(() => {
+    const observe = ${observeCleanState.toString()};
+    const url = 'https://checkout-a.test:123/checkout/clean';
+    return { capture: api => observe(api, 'capture', url), compare: api => observe(api, 'compare', url) };
+  })()`);
+  const api = cleanApi(state);
+  const before = await observer.capture(api);
+  expect(before).toEqual({ storageValid: true, historyCount: 0, subscriptionCount: 0, unchanged: true, permissionCount: 0, scriptCount: 0, grantCount: 0, badgeBlank: true });
+  expect(await observer.compare(api)).toEqual(before);
+});
+
+test('clean observer rejects changed or malformed current consent policy before reading capability', async () => {
+  const origin = 'https://checkout-a.test:123';
+  for (const delta of [{ global: 'on' }, { global: 'off' }, { futureSites: 'approve' }, { generation: 2 },
+    { grants: { [origin]: { enabled: true, generation: 1 } } }, { sites: { [origin]: { decision: 'allow', generation: 1 } } },
+    { grants: [] }, { sites: [] }, { extra: true }, { ['__proto__']: {} }]) {
+    const state = { grantState: { ...createDefaultConsentPolicy(), ...delta } };
+    const api = cleanApi(state);
+    api.permissions.getAll = async () => { throw Error('capability must not be read'); };
+    await expect(observeCleanState(api, 'capture', `${origin}/checkout/clean`, {})).rejects.toThrow('clean storage schema');
   }
 });
 

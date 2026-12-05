@@ -394,6 +394,16 @@ export async function observeCleanState(api, mode, targetUrl, host = globalThis)
   const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const has = (key) => Object.hasOwn(stored, key);
   const empty = (value) => Array.isArray(value) && value.length === 0;
+  const emptyRecord = (value) => record(value) && Reflect.ownKeys(value).length === 0;
+  const exactKeys = (value, keys) => Reflect.ownKeys(value).length === keys.length
+    && keys.every((key) => Object.hasOwn(value, key));
+  // A freshly initialized worker persists the untouched v2 policy even
+  // before the first gesture. Do not admit any policy choices or site grants.
+  const pristinePolicy = (policy) => record(policy) && emptyRecord(policy.sites)
+    && ((policy.version === 1 && exactKeys(policy, ['version', 'sites']))
+      || (policy.version === 2 && exactKeys(policy, ['version', 'global', 'futureSites', 'generation', 'sites', 'grants'])
+        && policy.global === 'unset' && policy.futureSites === 'ask' && policy.generation === 1
+        && emptyRecord(policy.grants)));
   const keys = ['version', 'dismissed', 'subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts', 'grantState'];
   const valid = record(stored) && Object.keys(stored).every((key) => keys.includes(key))
     && (!has('dismissed') || typeof stored.dismissed === 'boolean')
@@ -414,9 +424,7 @@ export async function observeCleanState(api, mode, targetUrl, host = globalThis)
     && (!has('retentionPolicy') || [7, 30, 90, 'never'].includes(stored.retentionPolicy))
     && (has('version') ? has('subscriptions') && has('reviewHistory')
       : !['subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts'].some(has))
-    && (!has('grantState') || (record(stored.grantState)
-      && Object.keys(stored.grantState).length === 2 && stored.grantState.version === 1
-      && record(stored.grantState.sites) && Object.keys(stored.grantState.sites).length === 0));
+    && (!has('grantState') || pristinePolicy(stored.grantState));
   if (!valid) throw new Error('clean storage schema or empty-collection predicate failed');
   const permissions = await api.permissions.getAll();
   const scripts = await api.scripting.getRegisteredContentScripts();
