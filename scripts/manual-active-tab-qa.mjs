@@ -10,7 +10,7 @@ import { syntheticNativePopup } from './synthetic-native-popup.mjs';
 import { passiveNativePopup, readNativePopup, waitForNativePopup } from './passive-native-popup.mjs';
 import { createFixtureTls, mockCheckoutHtml } from './manual-qa-fixtures.mjs';
 import { LOCAL_HUMAN_ATTESTATION, MIXED_EVIDENCE, WORKFLOW_PREDICATES, validateManualActiveTabMarker, sha256 } from './active-tab-qa.mjs';
-import { storageValidatorSource, observePermissionCycle, observeAutomaticLifecycle, observeFinalState, observeFinalUi, observeCleanState, observeSiteState, observeHistorySubscriptions, observeHistorySubscriptionUi, runHumanStage, waitForObservation, runWithCleanup } from './manual-qa-stages.mjs';
+import { storageValidatorSource, observePermissionCycle, observeAutomaticLifecycle, observeFinalState, observeFinalUi, observeCleanState, observeSiteState, observeHistorySubscriptions, observeHistorySubscriptionUi, observeLaterWorkerIntegrity, runHumanStage, waitForObservation, runWithCleanup } from './manual-qa-stages.mjs';
 import { armHumanDenial } from './human-denial-evidence.mjs';
 import { prepareCandidateArchive } from './release-artifact.mjs';
 import { createQaRunLog, createQaMismatchMonitor, checkpointId, acknowledgementToken } from './manual-qa-run-log.mjs';
@@ -964,11 +964,20 @@ export async function reviewCandidate(candidate, {
     results.optInDenial = 'passed';
     results.siteIsolation = 'passed';
     results.automaticLifecycle = 'passed';
+    let observedSettingsGeneration;
     const permissionCycle = await runPermissionCycleCheckpoints({
       instruct, waitForState,
       acknowledge: (token) => terminal.question(`Type ${token} only after the specified real human action (anything else aborts): `, { signal: AbortSignal.timeout(300_000) }),
       read: async (mode) => {
-        const observe = async () => (await worker.evaluate(`(${observePermissionCycle.toString()})(chrome, ${JSON.stringify(mode)}, ${JSON.stringify(origins.a)}, globalThis, ${validateStorage}, (${observeSiteState.toString()}))`)).passed;
+        const observe = async () => {
+          const state = await worker.evaluate(`(${observePermissionCycle.toString()})(chrome, ${JSON.stringify(mode)}, ${JSON.stringify(origins.a)}, globalThis, ${validateStorage}, (${observeSiteState.toString()}))`);
+          if (!state.passed || mode !== 'settings-removed') return state.passed;
+          const generation = state.settingsGeneration;
+          if (!Number.isSafeInteger(generation) || generation <= 0
+            || (observedSettingsGeneration !== undefined && generation !== observedSettingsGeneration)) return false;
+          observedSettingsGeneration = generation;
+          return true;
+        };
         if (!await observe()) return false;
         if (mode === 'settings-removed') {
           for (let sample = 0; sample < 5; sample++) {
@@ -993,6 +1002,8 @@ export async function reviewCandidate(candidate, {
       },
       integrity: () => assertIntegrity(pages.a, 'human reenable/Chrome Settings removal'),
     });
+    const settingsGeneration = observedSettingsGeneration;
+    if (!Number.isSafeInteger(settingsGeneration) || settingsGeneration <= 0) throw new Error('Settings checkpoint generation unavailable');
     results.reenableEvidence = permissionCycle.reenableEvidence;
     results.revocation = 'passed';
     const expectedWorkerUrl = await reviewedWorkerUrl(extensionPath);
@@ -1005,20 +1016,7 @@ export async function reviewCandidate(candidate, {
     const laterIntegrity = async (checkpoint) => {
       await assertIntegrity(pages.a, checkpoint);
       await recheckCandidateBinding(root, candidate);
-      const valid = await worker.evaluate(async ({ origin, expectedWorkerUrl, tabId }) => {
-        const [permissions, scripts, stored, tabs] = await Promise.all([
-          chrome.permissions.getAll(), chrome.scripting.getRegisteredContentScripts(), chrome.storage.local.get('grantState'),
-          chrome.tabs.query({ active: true, currentWindow: true }),
-        ]);
-        const grant = stored.grantState?.sites?.[origin];
-        return tabs.length === 1 && tabs[0].id === tabId
-          && (tabs[0].url === undefined || new URL(tabs[0].url).origin === origin)
-          && chrome.runtime.getURL('worker.js') === expectedWorkerUrl
-          && chrome.runtime.id === new URL(expectedWorkerUrl).hostname
-          && Array.isArray(permissions.origins) && permissions.origins.length === 0
-          && scripts.length === 0 && !await chrome.permissions.contains({ origins: [origin + '/*'] })
-          && grant?.enabled === false && grant.generation > 0;
-      }, { origin: origins.a, expectedWorkerUrl, tabId: laterTabId });
+      const valid = await worker.evaluate(`(${observeLaterWorkerIntegrity.toString()})(chrome, ${JSON.stringify(origins.a)}, ${JSON.stringify(expectedWorkerUrl)}, ${JSON.stringify(laterTabId)}, ${validateStorage}, ${JSON.stringify(settingsGeneration)})`);
       if (!valid) throw new Error('later checkpoint worker identity or revoked browser state changed');
     };
     let targetDigest;
