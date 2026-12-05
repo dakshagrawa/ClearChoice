@@ -93,9 +93,10 @@ function validateManifest(manifest) {
   if (remoteExecutableError) return remoteExecutableError;
   if (Object.hasOwn(manifest, 'optional_permissions')) return 'optional_permissions is not allowed';
   if (!Array.isArray(manifest.optional_host_permissions) ||
-    manifest.optional_host_permissions.length !== 1 ||
-    manifest.optional_host_permissions[0] !== 'https://*/*') {
-    return 'optional_host_permissions must be exactly ["https://*/*"]';
+    manifest.optional_host_permissions.length !== 2 ||
+    manifest.optional_host_permissions[0] !== 'http://*/*' ||
+    manifest.optional_host_permissions[1] !== 'https://*/*') {
+    return 'optional_host_permissions must be exactly ["http://*/*", "https://*/*"]';
   }
   if (Object.hasOwn(manifest, 'content_scripts')) return 'content_scripts is not allowed';
   if (JSON.stringify(manifest.background) !== JSON.stringify({ service_worker: 'worker.js' })) {

@@ -129,3 +129,24 @@ test('archive preparation stays bound to opened bytes across parent symlink repl
     expect(sha256(readFileSync(resolve(candidate.extensionPath, 'manifest.json')))).toBe(expected.manifestSha256);
   } finally { candidate.cleanup(); }
 }));
+
+test('packaged manifest verifier admits only the exact optional tester web scope', () => fixture(({ dir, root }) => {
+  const source = JSON.parse(readFileSync(resolve(root, 'manifest.json'), 'utf8'));
+  const target = resolve(dir, 'manifest-policy-control.json');
+  const verify = (manifest) => {
+    writeFileSync(target, JSON.stringify(manifest));
+    return spawnSync(process.execPath, ['scripts/verify-package.mjs', '--manifest', target], { cwd: root, encoding: 'utf8' });
+  };
+  const admitted = verify(source);
+  expect(admitted.stderr).toBe('');
+  expect(admitted.status).toBe(0);
+  for (const optional_host_permissions of [undefined, ['http://*/*'], ['https://*/*'], ['<all_urls>'],
+    ['http://*/*', '<all_urls>'], ['http://*/*', 'https://*/*', 'file:///*'], ['https://*/*', 'http://*/*']]) {
+    const denied = verify({ ...source, optional_host_permissions });
+    expect(denied.status).not.toBe(0);
+    expect(denied.stderr).toContain('optional_host_permissions');
+  }
+  for (const policy of [{ host_permissions: ['http://*/*'] }, { content_scripts: [{ matches: ['http://*/*'], js: ['content.js'] }] }]) {
+    expect(verify({ ...source, ...policy }).status).not.toBe(0);
+  }
+}));
