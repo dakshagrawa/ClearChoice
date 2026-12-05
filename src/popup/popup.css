@@ -167,3 +167,10 @@ h2 { font-size: 1.1rem; }
 [data-subscription-list] article, [data-review-items] li { background: transparent; border: 0; border-top: 1px solid var(--divider); border-radius: 0; padding: 12px 0; }
 @media (max-width: 360px) { main { padding: 12px; } }
 
+
+/* Make editable subscription field boundaries visible in the light theme. */
+@media (prefers-color-scheme: light) and (forced-colors: none) {
+  [data-subscription-editor] :is(input, select, textarea):not(:disabled):not([aria-invalid="true"]) {
+    border-color: var(--text-muted);
+  }
+}
