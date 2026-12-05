@@ -1,4 +1,5 @@
 import { hasSensitiveEvidence } from './sensitive';
+import { hasTextboxRole } from './editable-role';
 import { hasUnsafeFindingEvidenceUrlText } from '../shared/finding-evidence-safety';
 
 /** Local observation only; not a protocol finding or scan input. */
@@ -40,16 +41,17 @@ export async function observeChoiceSize(group: Element): Promise<ChoiceSizeObser
     if (!group.isConnected || !(group.matches('[role="radiogroup"]') || group.matches('fieldset'))) return null;
     // The legend is read before label checks below. Exclude the group and its
     // ancestors first so inherited editable text never reaches that getter.
-    if (group.closest('[contenteditable], [role="textbox"]')) return null;
     let depth = 0;
-    for (let ancestor: Element | null = group; ancestor; ancestor = ancestor.parentElement) if (++depth > 16) return null;
+    for (let ancestor: Element | null = group; ancestor; ancestor = ancestor.parentElement) {
+      if (++depth > 16 || ancestor.hasAttribute('contenteditable') || hasTextboxRole(ancestor)) return null;
+    }
     // Bound traversal before inspecting content; no implicit ancestor grouping.
     const nodes: Element[] = [];
     const walker = doc.createTreeWalker(group, 1);
     while (walker.nextNode()) { nodes.push(walker.currentNode as Element); if (nodes.length > 16) return null; }
     const radios = nodes.filter(e => e.matches('input[type="radio"], [role="radio"]'));
     if (radios.length !== 2 || radios.some(e => !(e instanceof win.HTMLInputElement) || e.type !== 'radio')) return null;
-    if (nodes.some(e => e.hasAttribute('aria-owns') || (e !== group && e.matches('fieldset, [role="radiogroup"], button, select, textarea, [contenteditable], [role="textbox"], [role="button"]')))) return null;
+    if (nodes.some(e => e.hasAttribute('aria-owns') || hasTextboxRole(e) || e.matches('fieldset, [role="radiogroup"], button, select, textarea, [contenteditable], [role="button"]'))) return null;
     if (group.closest('[aria-owns]')) return null;
     // Resolve all ownership references using attributes only, with strict bounds.
     // Unknown or ambiguous IDs cannot prove this group is exclusively owned.
