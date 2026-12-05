@@ -8,8 +8,8 @@ import { readCandidateVersionMapping } from '../scripts/release-artifact.mjs';
 
 const verifier = resolve(process.cwd(), 'scripts/verify-package.mjs');
 const repositoryRoot = process.cwd();
-const candidatePackageVersion = '1.0.0-rc.3';
-const candidateChromeVersion = '1.0.0';
+const candidatePackageVersion = '1.1.0-tester.2';
+const candidateChromeVersion = '1.1.0';
 const candidateArchive = `ClearChoice-v${candidatePackageVersion}-unpacked.zip`;
 
 const safeManifest = {
@@ -22,7 +22,7 @@ const safeManifest = {
   commands: { _execute_action: { suggested_key: { default: 'Ctrl+Shift+Y' } } },
   permissions: ['activeTab', 'scripting', 'storage'],
   host_permissions: [],
-  optional_host_permissions: ['https://*/*'],
+  optional_host_permissions: ['http://*/*', 'https://*/*'],
   background: { service_worker: 'worker.js' },
 };
 
