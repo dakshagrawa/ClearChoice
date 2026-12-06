@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { resolveContentReplyDebugger } from '../e2e/content-reply-debugger.ts';
 
 const emitted = readFileSync('dist/content.js', 'utf8');
@@ -9,6 +10,13 @@ test('resolves the actual emitted submission checkpoint', () => {
   const result = resolveContentReplyDebugger(emitted);
   expect(emitted.slice(result.offset)).toMatch(/^if\(typeof /);
   expect(result.condition).toContain('CLEARCHOICE_AUTO_SUBMIT');
+  expect(result.version).toBe(3);
+  expect(result.condition).toContain('.version === 2');
+  expect(() => result.identityExpression).toThrow(/legacy identity.*unsupported/i);
+});
+test('legacy submission retains identity expression', () => {
+  const result = resolveContentReplyDebugger(fixture);
+  expect(result.version).toBe(1);
   expect(result.identityExpression).toContain('opaqueFingerprint:f.opaqueFingerprint');
 });
 for (const suffix of ['_$', '_renamed9']) test(`resolves all renamed lexical bindings ${suffix}`, () => {
@@ -27,3 +35,36 @@ for (const [name, source] of [
   ['missing positive validation', fixture.replace('o.findingCount!==t.findings.length', 'false')],
   ['retry semantics', fixture.replaceAll('retryable-failure', 'request-failed')],
 ]) test(`fails closed: ${name}`, () => expect(() => resolveContentReplyDebugger(source)).toThrow(/Content reply diagnostic/));
+
+test('resolves renamed current protocol and receipt bindings', () => {
+  const renamed = emitted.replace(/\b(br|Ct|gt)\b/g, '$1_renamed');
+  const result = resolveContentReplyDebugger(renamed);
+  expect(result.version).toBe(3);
+  expect(result.rejectionCondition).toContain('.version === 2');
+  expect(renamed.slice(result.offset)).toMatch(/^if\(typeof /);
+});
+
+test('projects only recognized current acknowledgement values', () => {
+  const result = resolveContentReplyDebugger(emitted);
+  const env = { a: { type: 'CLEARCHOICE_AUTO_SUBMIT', version: 2, generation: 7 }, t: { version: 3, requestId: 'synthetic-request', findings: [{}] },
+    K: new Map([['synthetic-request', true]]), n: undefined, location: { origin: 'https://fixture.test' } };
+  const project = (r, accepted = false) => runInNewContext(result.expression, { ...env, r, gt: () => accepted });
+  expect(project({ ok: false, error: 'retryable-failure' })).toMatchObject({ findings: 1, reply: { ok: false, error: 'retryable-failure' }, pending: true });
+  expect(project({ ok: true, findingCount: 1, savedCount: 1, pageOnlyIndices: [] }, true).reply).toEqual({ ok: true, findingCount: 1 });
+  for (const r of [{ ok: false, error: 'other' }, { ok: false, error: 'request-failed', extra: 'inert-marker' }, { ok: true, findingCount: 'inert-marker' }]) {
+    expect(project(r).reply).toBeNull();
+  }
+  expect(runInNewContext(result.condition, env)).toBe(true);
+  expect(runInNewContext(result.condition, { ...env, a: { ...env.a, version: 1 } })).toBe(false);
+});
+
+for (const [name, before, after] of [
+  ['version branch replaced', 'type:Ct,version:t.version===3?2:1', 'type:Ct,version:1'],
+  ['superseded guard removed', 'if(n?.aborted||!i())throw new Error("Automatic observation superseded");', ''],
+  ['receipt arguments reversed', 'if(!gt(r,t))throw new Error', 'if(!gt(t,r))throw new Error'],
+  ['receipt request identity disabled', 'e.requestId===t.requestId&&e.findingCount', '!0&&e.findingCount'],
+  ['receipt exact-property check removed', 'if(!Oe(e,["ok","version","requestId","findingCount","savedCount","pageOnlyIndices"]))return!1;', ''],
+]) test(`live matcher fails closed: ${name}`, () => {
+  expect(emitted.split(before)).toHaveLength(2);
+  expect(() => resolveContentReplyDebugger(emitted.replace(before, after))).toThrow(/Content reply diagnostic/);
+});
