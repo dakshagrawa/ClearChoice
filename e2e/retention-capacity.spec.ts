@@ -1,5 +1,6 @@
 import { resolveContentReplyDebugger } from './content-reply-debugger';
-import { resolveCapacityDebugger } from './capacity-debugger';
+import { resolveV3CapacityWitness } from './capacity-debugger';
+import { isCorrelatedCapacityRefusal } from './capacity-correlation';
 import { expect, test } from 'playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -115,26 +116,25 @@ async function observeCapacityReply(runtime: PackagedRuntime) {
   const session = await runtime.context.newCDPSession(runtime.page);
   const source = await readFile(runtime.extension + '/content.js', 'utf8');
   const content = resolveContentReplyDebugger(source);
+  if (content.version !== 3) throw Error('Current content projection unavailable');
   await session.send('Debugger.enable');
   const breakpoint = await session.send('Debugger.setBreakpointByUrl', {
     url: `chrome-extension://${runtime.extensionId}/content.js`, lineNumber: content.lineNumber,
     columnNumber: content.columnNumber, condition: content.rejectionCondition,
   });
-  type ReplyProof = { requestId: string; origin: string; generation: number; reply: unknown;
-    pending: boolean; aborted: boolean; findings: { opaqueFingerprint: string; ordinal: number }[] };
   let timer: ReturnType<typeof setTimeout>;
-  const proof = new Promise<ReplyProof>((resolve, reject) => {
+  const proof = new Promise<unknown>((resolve, reject) => {
     timer = setTimeout(() => reject(Error('Original capacity rejection response not observed')), 15_000);
     session.on('Debugger.paused', event => { void (async () => {
       try {
         if (!event.hitBreakpoints?.includes(breakpoint.breakpointId)) throw Error('Unexpected debugger pause');
         const result = await session.send('Debugger.evaluateOnCallFrame', { callFrameId: event.callFrames[0].callFrameId,
-          expression: content.identityExpression,
+          expression: content.expression,
           returnByValue: true, throwOnSideEffect: true });
         if (result.exceptionDetails) throw Error('Production response locals unavailable');
         await session.send('Debugger.resume');
         clearTimeout(timer);
-        resolve(result.result.value as ReplyProof);
+        resolve(result.result.value);
       } catch (error) {
         await session.send('Debugger.resume').catch(() => undefined);
         clearTimeout(timer);
@@ -152,7 +152,7 @@ async function observeCapacityReply(runtime: PackagedRuntime) {
 
 // Distinguish capacity rejection from authorization/attestation failures, which
 // can also return request-failed. Observe the real worker throw before settlement.
-async function observeCapacityBranch(runtime: PackagedRuntime) {
+async function observeCapacityBranch(runtime: PackagedRuntime, expectedId: string) {
   const session = await runtime.context.browser()!.newBrowserCDPSession();
   const target = (await session.send('Target.getTargets')).targetInfos.find(entry => entry.url === runtime.worker.url());
   if (!target) throw Error('Capacity worker target missing');
@@ -168,7 +168,7 @@ async function observeCapacityBranch(runtime: PackagedRuntime) {
     await session.send('Target.sendMessageToTarget', { sessionId, message: JSON.stringify({ id, method, params }) });
     return response;
   };
-  type Branch = { requestId: string; candidateCount: number; origin: string };
+
   let pause: (event: { callFrames: { callFrameId: string }[]; hitBreakpoints: string[] }) => void = () => undefined;
   session.on('Target.receivedMessageFromTarget', event => {
     if (event.sessionId !== sessionId) return;
@@ -177,22 +177,22 @@ async function observeCapacityBranch(runtime: PackagedRuntime) {
     else if (message.method === 'Debugger.paused') pause(message.params);
   });
   const source = await readFile(runtime.extension + '/worker.js', 'utf8');
-  const capacity = resolveCapacityDebugger(source);
+  const capacity = resolveV3CapacityWitness(source);
   await send('Debugger.enable');
   const breakpoint = await send('Debugger.setBreakpointByUrl', { url: runtime.worker.url(),
     lineNumber: capacity.lineNumber, columnNumber: capacity.columnNumber });
   let timer: ReturnType<typeof setTimeout>;
-  const proof = new Promise<Branch>((resolve, reject) => {
+  const proof = new Promise<unknown>((resolve, reject) => {
     timer = setTimeout(() => reject(Error('Production capacity throw not observed')), 15_000);
     pause = event => { void (async () => {
       try {
         if (!event.hitBreakpoints.includes(breakpoint.breakpointId as string)) throw Error('Unexpected worker pause');
         const result = await send('Debugger.evaluateOnCallFrame', { callFrameId: event.callFrames[0].callFrameId,
-          expression: `({requestId:${capacity.request}.requestId,origin:${capacity.origin},candidateCount:${capacity.candidates}.length})`, returnByValue: true, throwOnSideEffect: true });
+          expression: capacity.expression([expectedId], runtime.a), returnByValue: true, throwOnSideEffect: true });
         if (result.exceptionDetails) throw Error('Capacity branch locals unavailable');
         await send('Debugger.resume');
         clearTimeout(timer);
-        resolve((result.result as { value: Branch }).value);
+        resolve((result.result as { value: unknown }).value);
       } catch (error) {
         await send('Debugger.resume').catch(() => undefined);
         clearTimeout(timer); reject(error as Error);
@@ -212,6 +212,10 @@ test('TEST-ONLY STORAGE FIXTURE: 500-record boundary rejects a real new mock sca
     const history = await Promise.all(Array.from({ length: MAX_REVIEW_HISTORY }, (_, index) => finding(runtime.a, `fixture ${index + 1}`, 1)));
     expect(history).toHaveLength(500);
     expect(new Set(history.map(record => record.opaqueFingerprint)).size).toBe(500);
+    const fingerprint = await semanticFingerprint({ kind: 'recurring-charge', reason: 'price-cadence',
+      screenedExcerpt: 'Your subscription renews automatically at $12.00 per month until canceled.' });
+    const id = `f_${createHash('sha256').update(JSON.stringify([runtime.a, fingerprint, 1])).digest('hex')}`;
+    expect(history.some(record => record.opaqueFingerprint === fingerprint || record.id === id)).toBe(false);
     const seeded = await seedAndRestart(runtime, history);
     const popup = await runtime.popup();
     // Production popup paginates retained history; storage still contains all 500.
@@ -227,20 +231,13 @@ test('TEST-ONLY STORAGE FIXTURE: 500-record boundary rejects a real new mock sca
     expect(enabled.reviewHistory).toEqual(history);
     expect(enabled.receipts).toEqual([]);
     const observation = await observeCapacityReply(runtime);
-    const branchObservation = await observeCapacityBranch(runtime);
-    let reply: Awaited<typeof observation.proof>;
-    let branch: Awaited<typeof branchObservation.proof>;
+    const branchObservation = await observeCapacityBranch(runtime, id);
     try {
       const proofs = Promise.all([observation.proof, branchObservation.proof]);
       void proofs.catch(() => undefined);
       await runtime.page.goto(runtime.a + '/checkout/recurring');
-      [reply, branch] = await proofs;
-      expect(branch).toEqual({ requestId: reply.requestId, origin: runtime.a, candidateCount: 501 });
-      expect(reply).toMatchObject({ origin: runtime.a, generation: 1,
-        reply: { ok: false, error: 'request-failed' }, pending: true, aborted: false });
-      expect(reply.requestId).not.toBe('');
-      expect(reply.findings).toHaveLength(1);
-      expect(history.some(record => record.opaqueFingerprint === reply.findings[0].opaqueFingerprint)).toBe(false);
+      const [reply, branch] = await proofs;
+      expect(isCorrelatedCapacityRefusal(branch, reply, { origin: runtime.a, generation: 1, count: 1 })).toBe(true);
     } finally { await Promise.all([observation.close(), branchObservation.close()]); }
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(0);
     expect(await runtime.worker.evaluate(async () => {
@@ -252,6 +249,7 @@ test('TEST-ONLY STORAGE FIXTURE: 500-record boundary rejects a real new mock sca
     expect(rejected.reviewHistory).toHaveLength(500);
     expect(rejected.receipts).toEqual([]);
     expect(await runtime.inventory()).toEqual(inventory);
-    await attachSnapshots('fixture-capacity-full-snapshots', { seeded, enabled, capacityBranch: branch, originalResponse: reply, rejected });
+    await attachSnapshots('fixture-capacity-readback', { preloadedCount: 500, projectedCount: 501,
+      correlatedRefusal: true, durableStateUnchanged: true, rejectedPanelCount: 0, rejectedBadgeEmpty: true });
   } finally { await runtime.stop(); }
 });

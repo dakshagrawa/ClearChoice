@@ -1,5 +1,6 @@
 import { resolveContentReplyDebugger } from './content-reply-debugger';
-import { resolveCapacityDebugger } from './capacity-debugger';
+import { resolveV3CapacityWitness } from './capacity-debugger';
+import { isCorrelatedCapacityRefusal } from './capacity-correlation';
 import { expect, test } from 'playwright/test';
 import { readFile } from 'node:fs/promises';
 import { PackagedRuntime } from './packaged-runtime';
@@ -34,7 +35,7 @@ async function badge(runtime: PackagedRuntime) {
 
 // Read-only debugger observations of the packaged code; no API wrapping or receipts.
 // Fail closed if the built statements change: positions and lexical names are checked.
-async function capacityRejectionProof(runtime: PackagedRuntime) {
+async function capacityRejectionProof(runtime: PackagedRuntime, expectedIds: readonly string[]) {
   const browser = await runtime.context.browser()!.newBrowserCDPSession();
   const page = await runtime.context.newCDPSession(runtime.page);
   const target = (await browser.send('Target.getTargets')).targetInfos.find(t => t.url === runtime.worker.url());
@@ -50,7 +51,7 @@ async function capacityRejectionProof(runtime: PackagedRuntime) {
     if (message.id) {
       const callback = pending.get(message.id);
       pending.delete(message.id);
-      if (message.error) callback?.reject(Error(JSON.stringify(message.error)));
+      if (message.error) callback?.reject(Error('Capacity debugger command rejected'));
       else callback?.resolve(message.result);
     } else if (message.method === 'Debugger.paused') workerPause(message.params);
   });
@@ -65,8 +66,9 @@ async function capacityRejectionProof(runtime: PackagedRuntime) {
   };
   const workerSource = await readFile(runtime.extension + '/worker.js', 'utf8');
   const contentSource = await readFile(runtime.extension + '/content.js', 'utf8');
-  const capacity = resolveCapacityDebugger(workerSource);
+  const capacity = resolveV3CapacityWitness(workerSource);
   const content = resolveContentReplyDebugger(contentSource);
+  if (content.version !== 3) throw Error('Current content projection unavailable');
   await send('Debugger.enable');
   await page.send('Debugger.enable');
   const branch = await send('Debugger.setBreakpointByUrl', {
@@ -77,32 +79,32 @@ async function capacityRejectionProof(runtime: PackagedRuntime) {
     lineNumber: content.lineNumber, columnNumber: content.columnNumber,
     condition: content.rejectionCondition,
   });
-  type Identity = { requestId: string; origin: string; generation?: number; findings: { opaqueFingerprint: string; ordinal: number }[] };
+
   const bounded = <T>(label: string, install: (resolve: (value: T) => void, reject: (error: Error) => void) => void) => new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(Error('Capacity proof missing: ' + label)), 15000);
     install(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
   });
-  const rejected = bounded<Identity & { candidateCount: number }>('production capacity throw', (resolve, reject) => {
+  const rejected = bounded<unknown>('production capacity throw', (resolve, reject) => {
     workerPause = event => { void (async () => {
       try {
         if (!event.hitBreakpoints.includes(branch.breakpointId as string)) throw Error('Unexpected worker pause');
         const result = await send('Debugger.evaluateOnCallFrame', { callFrameId: event.callFrames[0].callFrameId,
-          expression: `({requestId:${capacity.request}.requestId,origin:${capacity.origin},candidateCount:${capacity.candidates}.length,findings:${capacity.request}.findings.map(f=>({opaqueFingerprint:f.opaqueFingerprint,ordinal:f.ordinal}))})`, returnByValue: true, throwOnSideEffect: true });
+          expression: capacity.expression(expectedIds, runtime.a), returnByValue: true, throwOnSideEffect: true });
         if (result.exceptionDetails) throw Error('Capacity branch locals unavailable');
         await send('Debugger.resume');
-        resolve((result.result as { value: Identity & { candidateCount: number } }).value);
+        resolve((result.result as { value: unknown }).value);
       } catch (error) {
         await send('Debugger.resume').catch(() => undefined);
         reject(error as Error);
       }
     })(); };
   });
-  const completed = bounded<Identity & { reply: unknown; pending: boolean; aborted: boolean }>('original content response settlement', (resolve, reject) => {
+  const completed = bounded<unknown>('original content response settlement', (resolve, reject) => {
     page.on('Debugger.paused', event => { void (async () => {
       try {
         if (!event.hitBreakpoints?.includes(settlement.breakpointId)) throw Error('Unexpected content pause');
         const result = await page.send('Debugger.evaluateOnCallFrame', { callFrameId: event.callFrames[0].callFrameId,
-          expression: content.identityExpression, returnByValue: true, throwOnSideEffect: true });
+          expression: content.expression, returnByValue: true, throwOnSideEffect: true });
         if (result.exceptionDetails) throw Error('Content settlement locals unavailable');
         await page.send('Debugger.resume');
         resolve(result.result.value);
@@ -415,34 +417,42 @@ test('pre-granted packaged synthetic 500-record capacity rejects real distinct o
     expect(full).toEqual({...authentic,reviewHistory:capacity});
     // Passive real-message observation only: do not replace sendMessage/listeners
     // or synthesize a batch/acknowledgement. Production worker validates fingerprints.
-    await runtime.worker.evaluate(() => {
-      const state = globalThis as typeof globalThis & {capacityObserved?: unknown[]};
-      state.capacityObserved = [];
-      chrome.runtime.onMessage.addListener((message, sender) => {
-        if (sender.tab && message.type === 'CLEARCHOICE_AUTO_SUBMIT' && message.batch?.findings?.some((finding: {ordinal:number}) => finding.ordinal === 2)) state.capacityObserved!.push({
-          requestId: message.batch.requestId, generation: message.generation,
-          tabId: sender.tab.id, documentId: sender.documentId, frameId: sender.frameId,
-          origin: sender.origin, url: sender.url,
-        });
+    await runtime.worker.evaluate(({ origin, fixture }) => {
+      const state = globalThis as typeof globalThis & {finishCapacityProof?: (requestId: string, generation: number, tabId: number | undefined) => boolean};
+      if (state.finishCapacityProof) throw Error('Capacity sender observation already exists');
+      let matchingCount = 0;
+      let proof: { requestId: unknown; generation: unknown; tabId: number | undefined; owned: boolean } | undefined;
+      const listener = (message: unknown, sender: chrome.runtime.MessageSender) => {
+        const request = message as { type?: string; version?: number; generation?: number; batch?: {version?: number; requestId?: string; findings?: unknown[]} } | null;
+        if (request?.type === 'CLEARCHOICE_AUTO_SUBMIT' && request.version === 2 && request.batch?.version === 3
+          && Array.isArray(request.batch.findings) && request.batch.findings.length === 2 && matchingCount < 2) {
+          matchingCount++;
+          proof = { requestId: request.batch.requestId, generation: request.generation, tabId: sender.tab?.id,
+            owned: sender.frameId === 0 && sender.origin === origin && sender.url === fixture
+              && typeof sender.documentId === 'string' && sender.documentId.length > 0 };
+        }
         return false;
-      });
-    });
-    const diagnostic = await capacityRejectionProof(runtime);
-    let rejection;
-    let completion;
+      };
+      state.finishCapacityProof = (requestId, generation, tabId) => {
+        chrome.runtime.onMessage.removeListener(listener);
+        delete state.finishCapacityProof;
+        return matchingCount === 1 && !!proof && proof.owned && Number.isInteger(tabId) && proof.tabId === tabId
+          && proof.requestId === requestId && proof.generation === generation;
+      };
+      chrome.runtime.onMessage.addListener(listener);
+    }, { origin: runtime.a, fixture: runtime.a + '/checkout/identical' });
+    const diagnostic = await capacityRejectionProof(runtime, [seed.id, newId]);
     try {
       await runtime.page.goto(runtime.a+'/checkout/identical');
-      [rejection, completion] = await diagnostic.proof;
-      expect(rejection.candidateCount).toBe(501);
-      expect(rejection.origin).toBe(runtime.a);
-      expect(rejection.findings).toEqual([1,2].map(ordinal => ({opaqueFingerprint:seed.opaqueFingerprint,ordinal})));
-      expect(completion).toEqual({requestId:rejection.requestId,origin:runtime.a,generation:1,findings:rejection.findings,reply:{ok:false,error:'request-failed'},pending:true,aborted:false});
-      const observed = await runtime.worker.evaluate(() => (globalThis as typeof globalThis & {capacityObserved?: unknown[]}).capacityObserved);
-      expect(observed).toEqual([{requestId:rejection.requestId,generation:completion.generation,tabId:expect.any(Number),documentId:expect.any(String),frameId:0,origin:runtime.a,url:runtime.a+'/checkout/identical'}]);
-      const tabId = await runtime.worker.evaluate(async () => (await chrome.tabs.query({active:true,currentWindow:true}))[0].id);
-      expect((observed![0] as {tabId:number}).tabId).toBe(tabId);
-      expect((observed![0] as {documentId:string}).documentId).not.toBe('');
-      expect(runtime.page.url()).toBe(runtime.a+'/checkout/identical');
+      const [rejection, completion] = await diagnostic.proof;
+      expect(isCorrelatedCapacityRefusal(rejection, completion, { origin: runtime.a, generation: 1, count: 2 })).toBe(true);
+      const observed = await runtime.worker.evaluate(async ({requestId, generation}) => {
+        const state = globalThis as typeof globalThis & {finishCapacityProof?: (id: string, g: number, tabId: number | undefined) => boolean};
+        const tabs = await chrome.tabs.query({active: true, currentWindow: true});
+        return state.finishCapacityProof?.(requestId, generation, tabs.length === 1 ? tabs[0].id : undefined) === true;
+      }, completion as { requestId: string; generation: number });
+      expect(observed).toBe(true);
+      expect(runtime.page.url() === runtime.a+'/checkout/identical').toBe(true);
     } finally { await diagnostic.close(); }
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(0);
     expect(await badge(runtime)).toBe('');
@@ -468,7 +478,7 @@ test('pre-granted packaged synthetic 500-record capacity rejects real distinct o
     expect(recovered.retentionPolicy).toBe('never');
     expect(await runtime.permissions()).toEqual(api);
     expect(await runtime.inventory()).toEqual(before);
-    await test.info().attach('synthetic-capacity-real-api-readback',{body:JSON.stringify({scope:'499 derived schema-valid records plus one authentic seed; NOT 500 production observations or consent QA',preloadedCount:500,capacityBranch:{requestId:rejection!.requestId,candidateCount:rejection!.candidateCount,origin:rejection!.origin,findings:rejection!.findings},originalResponse:{requestId:completion!.requestId,generation:completion!.generation,reply:completion!.reply,aborted:completion!.aborted},distinctObservationSeen:true,rejectedStateUnchanged:true,rejectedPanelCount:0,rejectedBadge:'',recoveredIds:records.map(record=>record.id),recoveredCount:2}),contentType:'application/json'});
+    await test.info().attach('synthetic-capacity-real-api-readback',{body:JSON.stringify({scope:'499 derived schema-valid records plus one authentic seed; NOT 500 production observations or consent QA',preloadedCount:500,projectedCount:501,correlatedRefusal:true,distinctObservationSeen:true,rejectedStateUnchanged:true,rejectedPanelCount:0,rejectedBadgeEmpty:true,recoveredCount:2}),contentType:'application/json'});
   } finally { await runtime.stop(); }
 });
 
