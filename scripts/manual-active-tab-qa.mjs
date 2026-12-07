@@ -708,11 +708,11 @@ export async function observeQaSnapshot(page, context, expectedOrigin, classifie
     finally { clearTimeout(timeout); }
 }
 
-export async function observeQaWorkerCounts(worker, origin, targetUrl) {
-  if (!worker || !/^https:\/\/checkout-[ab]\.test:[1-9]\d{0,4}$/.test(origin ?? '') || new URL(origin).port > 65535) return {};
+export async function observeQaWorkerCounts(worker, origin, targetUrl, validateStorage) {
+  if (!worker || !/^https:\/\/checkout-[ab]\.test:[1-9]\d{0,4}$/.test(origin ?? '')) return {};
   try {
     if (new URL(targetUrl).origin !== origin) return {};
-    return await worker.evaluate(async ({ origin, targetUrl }) => {
+    const observe = async ({ origin, targetUrl }, validate) => {
       const [stored, sitePermission, scripts, tabs] = await Promise.all([
         chrome.storage.local.get(['reviewHistory', 'subscriptions', 'grantState']),
         chrome.permissions.contains({ origins: [origin + '/*'] }),
@@ -721,12 +721,24 @@ export async function observeQaWorkerCounts(worker, origin, targetUrl) {
       // Only an exact controlled mock tab is queried for its badge, never popup UI.
       const tab = tabs.find(item => item.url === targetUrl);
       const badge = tab ? await chrome.action.getBadgeText({ tabId: tab.id }) : null;
+      // No decision until the read-only production schema is available. A
+      // missing/corrupt envelope is unknown, not an observed denial or grant.
+      let grantProjection = {};
+      if (validate) try {
+        const policy = stored.grantState;
+        validate({ grantState: policy });
+        const site = policy.sites[origin];
+        const grant = policy.grants[origin];
+        grantProjection = { hasGrant: policy.global === 'on' && site?.decision === 'allow'
+          && grant?.enabled === true && !Object.hasOwn(grant, 'provisional') };
+      } catch { /* Diagnostic-only; keep independent browser readbacks. */ }
       return { historyCount: Math.min(10000, Array.isArray(stored.reviewHistory) ? stored.reviewHistory.length : 0),
         subscriptionCount: Math.min(10000, Array.isArray(stored.subscriptions) ? stored.subscriptions.length : 0),
-        hasGrant: stored.grantState?.sites?.[origin]?.enabled === true, sitePermission: sitePermission === true,
+        ...grantProjection, sitePermission: sitePermission === true,
         registered: scripts.some(item => item.matches?.includes(origin + '/*')),
         ...(badge === '' ? { badgeCount: 0 } : typeof badge === 'string' && /^\d{1,4}$/.test(badge) ? { badgeCount: Number(badge) } : {}) };
-    }, { origin, targetUrl });
+    };
+    return await worker.evaluate(`(${observe.toString()})(${JSON.stringify({ origin, targetUrl })}, ${validateStorage ?? 'null'})`);
   } catch { return {}; }
 }
 
@@ -749,6 +761,7 @@ export async function reviewCandidate(candidate, {
   let progressAt = Date.now();
   let lastSnapshot;
   let diagnosticWorker;
+  let diagnosticValidateStorage;
   let diagnosticStage = 'setup';
   const mismatch = createQaMismatchMonitor(log);
   let lastObserved;
@@ -778,7 +791,7 @@ export async function reviewCandidate(candidate, {
       try {
         const observed = await snapshot();
         if (observed.route !== 'unknown' && diagnosticWorker) {
-          Object.assign(observed, await observeQaWorkerCounts(diagnosticWorker, diagnosticOrigin, diagnosticPage.url()));
+          Object.assign(observed, await observeQaWorkerCounts(diagnosticWorker, diagnosticOrigin, diagnosticPage.url(), diagnosticValidateStorage));
           observed.expectedHasGrant = observed.site === 'a' && ['14', '15a', '15b', '15c', '15d', '15e', '15f', '15g', '16', '17a', '17b'].includes(stage);
         }
         if (stage !== diagnosticStage || interrupt.signal.aborted) return;
@@ -895,6 +908,7 @@ export async function reviewCandidate(candidate, {
     const origins = { a: fixtureOrigin, b: fixtureOrigin.replace('checkout-a.test', 'checkout-b.test') };
     const popupUrl = new URL('/popup/index.html', worker.url()).href;
     const validateStorage = await storageValidatorSource();
+    diagnosticValidateStorage = validateStorage;
     const siteRead = async (mode, site) => {
       if (new URL(pages[site].url()).origin !== origins[site]) throw new Error('mock page origin changed');
       const observe = async () => (await worker.evaluate(`(${observeSiteState.toString()})(chrome, ${JSON.stringify(mode)}, ${JSON.stringify(origins[site])}, globalThis, ${validateStorage})`)).passed;
