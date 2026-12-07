@@ -62,7 +62,10 @@ export class PackagedRuntime {
         const supported = ['/checkout/clean','/checkout/recurring','/checkout/identical','/outside'].includes(route);
         res.writeHead(supported ? 200 : 404, {'content-type':'text/html; charset=utf-8','cache-control':'no-store'});
         const recurring = '<p>Your subscription renews automatically at $12.00 per month until canceled.</p>';
-        res.end(`<!doctype html><html lang="en"><head><title>${this.title}</title></head><body><main><h1>${route === '/outside' ? 'About' : 'Checkout'}</h1>${route === '/outside' ? '<p>Local mock article</p>' : '<aside>Order total: $15.00</aside>'+ (route.includes('recurring') ? recurring : route.includes('identical') ? recurring+recurring : '<p>One-time purchase. No recurring charges.</p>')}</main></body></html>`);
+        // The inert checkout needs independent summary and action cues in the
+        // same region; the button has no form, event handler, or side effect.
+        const checkout = supported && route !== '/outside';
+        res.end(`<!doctype html><html lang="en"><head><title>${this.title}</title></head><body><main><h1>${checkout ? 'Checkout' : 'About'}</h1>${checkout ? '<aside>Order total: $15.00</aside>' + (route === '/checkout/recurring' ? recurring : route === '/checkout/identical' ? recurring + recurring : '<p>One-time purchase. No recurring charges.</p>') + '<button type="button">Place order</button>' : '<p>Local mock article</p>'}</main></body></html>`);
       });
       this.servers.push(server);
       await new Promise<void>((r,j) => {server.once('error',j);server.listen(0,'127.0.0.1',r);});
