@@ -1,5 +1,5 @@
 import { chromium, type BrowserContext, type Page, type Worker, type CDPSession } from 'playwright/test';
-import { mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, readdir } from 'node:fs/promises';
 import { createServer, type Server } from 'node:https';
 import { execFileSync } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
@@ -49,7 +49,12 @@ export class PackagedRuntime {
     await this.wakeWorker();
     this.page = await this.context.newPage();
   }
-  async start({ pregrant = true }: { pregrant?: boolean } = {}) {
+  async start(options?: { pregrant?: boolean }) {
+    // Legacy callers require a real consent path before they can be admitted.
+    // Don't silently launch them unauthenticated or rewrite browser permissions.
+    const noPregrant = options && Object.getOwnPropertyDescriptor(options, 'pregrant');
+    if (!options || !noPregrant || !Object.hasOwn(noPregrant, 'value') || noPregrant.value !== false
+      || Reflect.ownKeys(options).length !== 1) throw Error('Native QA requires explicit no-pregrant startup');
     this.root = await mkdtemp(join(tmpdir(), 'clearchoice-packaged-'));
     this.profile = join(this.root, 'profile');
     this.title = `ClearChoice-${this.root.split('/').at(-1)}`;
@@ -76,17 +81,6 @@ export class PackagedRuntime {
     }
     await this.launch(true);
     await this.context.close();
-    if (pregrant) {
-      // ONLY isolated Chrome installation permission state. No application grant registry or records.
-      const path = join(this.profile,'Default','Preferences');
-      const preferences = JSON.parse(await readFile(path,'utf8'));
-      const entry = Object.values(preferences.extensions.settings).find((value) => (value as {path?:string}).path === this.extension) as {active_permissions:{explicit_host:string[]};granted_permissions:{explicit_host:string[]}} | undefined;
-      if (!entry) throw Error('Installed extension preferences missing');
-      // Chrome contains() accepts a portless seed for a ported origin, but request()
-      // remains pending in this setup. Use the exact API request pattern and port.
-      for (const permissions of [entry.active_permissions,entry.granted_permissions]) permissions.explicit_host = [this.a+'/*'];
-      await writeFile(path,JSON.stringify(preferences));
-    }
     await this.launch();
     await this.page.goto(this.a+'/checkout/clean');
   }
