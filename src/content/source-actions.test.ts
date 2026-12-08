@@ -85,3 +85,36 @@ it.each(['zero-font','transparent','clip'])('clears the active outline when the 
  if(mode==='zero-font')source.style.fontSize='0px';if(mode==='transparent')source.style.setProperty('-webkit-text-fill-color','transparent');if(mode==='clip')source.style.clipPath='inset(100%)';
  await vi.waitFor(()=>expect(document.querySelector('[data-clearchoice-source-outline]')).toBeNull());
 });
+
+it.each(['source', 'ancestor', 'descendant'] as const)('does not read text when %s becomes an ARIA textbox after analysis', async scope => {
+ const {source,show,scroll,getter,textarea} = await mount();
+ const text = source.firstChild!;
+ let editable: Element = source;
+ if (scope === 'ancestor') editable = source.parentElement!;
+ if (scope === 'descendant') {
+  editable = document.createElement('span');
+  source.append(editable);
+  editable.append(text);
+ }
+ editable.setAttribute('role', 'group \tTeXtBoX');
+ const peek = vi.spyOn(text, 'nodeValue', 'get');
+ show.click();
+ expect(peek).not.toHaveBeenCalled();
+ expect(show.textContent).toBe('Source unavailable');
+ expect(scroll).not.toHaveBeenCalled();
+ expect(document.querySelector('[data-clearchoice-source-outline]')).toBeNull();
+ expect(getter).not.toHaveBeenCalled();
+ expect(textarea).not.toHaveBeenCalled();
+});
+
+it('retires an active outline without rereading its source when the source becomes a textbox', async () => {
+ const {source,show,scroll} = await mount();
+ show.click();
+ expect(document.querySelector('[data-clearchoice-source-outline]')).not.toBeNull();
+ const peek = vi.spyOn(source.firstChild!, 'nodeValue', 'get');
+ source.setAttribute('role','textbox');
+ await Promise.resolve();
+ expect(peek).not.toHaveBeenCalled();
+ expect(document.querySelector('[data-clearchoice-source-outline]')).toBeNull();
+ expect(scroll).toHaveBeenCalledOnce();
+});

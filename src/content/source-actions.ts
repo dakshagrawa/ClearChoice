@@ -1,4 +1,5 @@
 import { findingSources, findingSourceElements } from '../core/source-provenance';
+import { hasTextboxRole } from '../core/editable-role';
 import { toLiveCandidate } from '../shared/live-findings';
 import type { ViewFinding } from './observations';
 const overlays = new WeakSet<Node>();
@@ -16,7 +17,9 @@ function snapshot(element: Element): string | null {
   if (element.matches('input,textarea,select,option,[contenteditable]')) return null;
   let budget = 0; let length = 0; let failed = false;
   const visible = (el: Element) => {
-    if (el.matches(excluded) || el.hasAttribute('hidden') || el.getAttribute('aria-hidden')?.toLowerCase() === 'true') return false;
+    // A previously accepted source or its ancestors may become editable
+    // before a click or an active outline's mutation recheck.
+    if (el.matches(excluded) || hasTextboxRole(el) || el.hasAttribute('hidden') || el.getAttribute('aria-hidden')?.toLowerCase() === 'true') return false;
     const style = el.ownerDocument.defaultView?.getComputedStyle(el);
     if (!style || style.display === 'none' || style.visibility !== 'visible' || Number(style.opacity) !== 1
       || !(Number.parseFloat(style.fontSize) > 0) || style.contentVisibility === 'hidden') return false;
