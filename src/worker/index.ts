@@ -168,8 +168,7 @@ function possiblyRemoved(origin: string, patterns: readonly string[]): boolean {
     return hostname === suffix || hostname.endsWith(`.${suffix}`);
   });
 }
-async function retireStoredBadges(patterns: readonly string[]): Promise<void> {
-  if (patterns.length === 0) return;
+async function retireStoredBadges(matchesOrigin: (origin: string) => boolean): Promise<void> {
   for (const [key, value] of Object.entries(await chrome.storage.session.get(null))) {
     const match = /^clearchoice\.badge\.(0|[1-9]\d{0,15})$/.exec(key);
     if (!match || !value || typeof value !== 'object' || Array.isArray(value)) continue;
@@ -177,7 +176,7 @@ async function retireStoredBadges(patterns: readonly string[]): Promise<void> {
     if (Object.keys(record).length !== 3 || !['documentId', 'generation', 'origin'].every(field => Object.hasOwn(record, field))
       || typeof record.documentId !== 'string' || !record.documentId
       || typeof record.generation !== 'number' || !Number.isSafeInteger(record.generation) || record.generation < 0
-      || !canonicalOrigin(record.origin) || !possiblyRemoved(record.origin, patterns)) continue;
+      || typeof record.origin !== 'string' || !canonicalOrigin(record.origin) || !matchesOrigin(record.origin)) continue;
     const tabId = Number(match[1]);
     if (Number.isSafeInteger(tabId)) void badges.clearRecovered(tabId).catch(() => undefined);
   }
@@ -192,7 +191,7 @@ chrome.permissions.onRemoved.addListener((removed) => {
   const retiring = new Set(origins.filter(origin => possiblyRemoved(origin, patterns)));
   for (const origin of retiring) void badges.clearOrigin(origin).catch(() => undefined);
   // Badge recovery must never delay checking or persisting a real revocation.
-  void retireStoredBadges(patterns).catch(() => undefined);
+  if (patterns.length > 0) void retireStoredBadges(origin => possiblyRemoved(origin, patterns)).catch(() => undefined);
   void (async () => {
     await Promise.allSettled(origins.map(async (origin) => {
       if (!retiring.has(origin) && canonicalOrigin(origin) && !await chrome.permissions.contains({ origins: [`${origin}/*`] }))
@@ -582,6 +581,8 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
       if (request.type === CLEARCHOICE_SITE_REVOKE) {
         revoking.add(origin);
         try {
+          // The active-tab check above owns this site-level cleanup, including after worker replacement.
+          void retireStoredBadges(candidate => candidate === origin).catch(() => undefined);
           // Retire queued/in-flight badge work before the grant queue can block.
           await badges.clearOrigin(origin).catch(() => undefined);
           await grants.revoke(origin);
@@ -742,6 +743,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
     if (request.type === CLEARCHOICE_SITE_REVOKE || (request.type === CLEARCHOICE_POLICY_SET && request.global === 'off')) {
       const origin = request.type === CLEARCHOICE_SITE_REVOKE ? request.origin as string : undefined;
       cancelOrigin(origin); grants.veto(origin);
+      if (origin === undefined) void retireStoredBadges(() => true).catch(() => undefined);
       for (const [id, scan] of pending) if (!origin || scan.origin === origin) {
         pending.delete(id);
         void chrome.tabs.sendMessage(scan.tabId, { type: CLEARCHOICE_DISABLE }, { documentId: scan.documentId }).catch(() => undefined);
