@@ -225,8 +225,11 @@ function ensureReady(): Promise<boolean> {
 void ensureReady();
 const pending = new Map<string, { tabId: number; documentId: string; nonce: string; requestId: string; origin: string; policyGeneration: number; count?: number; savedCount?: number; pageOnlyCount?: number; version?: 2 }>();
 const revoking = new Set<string>();
+const pendingRevokes = new Map<string, { decision: Promise<void>; cancel: () => void }>();
 const navigationEpochs = new Map<number, number>();
+let admissionEpoch = 0;
 function retireTab(tabId: number): void {
+  admissionEpoch++;
   clearFiles(tabId);
   navigationEpochs.set(tabId, (navigationEpochs.get(tabId) ?? 0) + 1);
   cancelEnable(tabId);
@@ -239,6 +242,7 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
 });
 chrome.tabs.onRemoved.addListener(retireTab);
 chrome.tabs.onActivated.addListener(({ tabId }) => {
+  admissionEpoch++;
   for (const owner of fileOwners) if (owner.tabId !== tabId) retireFile(owner);
   for (const [pendingTab, operation] of enableOperations) if (pendingTab !== tabId && !operation.automatic) cancelEnable(pendingTab);
   void enrollNavigation(tabId).catch(() => undefined);
@@ -566,7 +570,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
       else await store.setRetentionPolicy(request.policy);
       return { ok: true };
     }
-    if (request.type === CLEARCHOICE_SITE_STATUS || request.type === CLEARCHOICE_SITE_ENABLE || request.type === CLEARCHOICE_SITE_REVOKE) {
+    if (request.type === CLEARCHOICE_SITE_STATUS || request.type === CLEARCHOICE_SITE_ENABLE) {
       const origin = request.origin as string;
       const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (active?.id === undefined || senderOrigin(active.url ?? (await chrome.tabs.get(active.id)).url) !== origin
@@ -578,20 +582,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
           && senderOrigin((await chrome.tabs.get(active.id!)).url) === origin;
         return await enableSite(origin, active.id, currentSite);
       }
-      if (request.type === CLEARCHOICE_SITE_REVOKE) {
-        revoking.add(origin);
-        try {
-          // The active-tab check above owns this site-level cleanup, including after worker replacement.
-          void retireStoredBadges(candidate => candidate === origin).catch(() => undefined);
-          // Retire queued/in-flight badge work before the grant queue can block.
-          await badges.clearOrigin(origin).catch(() => undefined);
-          await grants.revoke(origin);
-        }
-        catch (error) {
-          return { ok: false, error: error instanceof Error && error.message.startsWith('Revocation could not be confirmed')
-            ? 'revocation-unsafe' : 'request-failed' };
-        } finally { revoking.delete(origin); }
-      }
+
       if (!(await isCurrentActiveTab(active.id)) || senderOrigin((await chrome.tabs.get(active.id)).url) !== origin)
         return { ok: false, error: 'request-failed' };
       const state = await loadGrantState();
@@ -740,15 +731,73 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
       })().then(respond);
       return true;
     }
-    if (request.type === CLEARCHOICE_SITE_REVOKE || (request.type === CLEARCHOICE_POLICY_SET && request.global === 'off')) {
-      const origin = request.type === CLEARCHOICE_SITE_REVOKE ? request.origin as string : undefined;
-      cancelOrigin(origin); grants.veto(origin);
-      if (origin === undefined) void retireStoredBadges(() => true).catch(() => undefined);
-      for (const [id, scan] of pending) if (!origin || scan.origin === origin) {
+    if (request.type === CLEARCHOICE_SITE_REVOKE) {
+      const origin = request.origin as string;
+      if (pendingRevokes.size >= 32 || pendingRevokes.has(origin) || revoking.has(origin)) {
+        respond({ ok: false, error: 'request-failed' }); return true;
+      }
+      const epoch = admissionEpoch;
+      let settle!: () => void;
+      const decision = new Promise<void>(resolve => { settle = resolve; });
+      const lease = { decision, cancel: () => {
+        if (pendingRevokes.get(origin) !== lease) return;
+        pendingRevokes.delete(origin);
+        clearTimeout(timeout);
+        settle();
+        respond({ ok: false, error: 'request-failed' });
+      } };
+      const timeout = setTimeout(lease.cancel, 500);
+      pendingRevokes.set(origin, lease);
+      void (async () => {
+        const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const tabId = active?.id;
+        if (tabId === undefined || senderOrigin(active.url ?? (await chrome.tabs.get(tabId)).url) !== origin
+          || !await isCurrentActiveTab(tabId)) { lease.cancel(); return; }
+        const checked = await chrome.tabs.get(tabId);
+        if (pendingRevokes.get(origin) !== lease) return;
+        if (epoch !== admissionEpoch || checked.id !== tabId || senderOrigin(checked.url) !== origin) { lease.cancel(); return; }
+
+        // Only the accepted decision retires live work. Resolve the admission
+        // waiters before waiting on any worker/storage cleanup or policy queue.
+        revoking.add(origin);
+        cancelOrigin(origin);
+        grants.veto(origin);
+        for (const [key, scan] of pending) if (scan.origin === origin) {
+          pending.delete(key);
+          void chrome.tabs.sendMessage(scan.tabId, { type: CLEARCHOICE_DISABLE }, { documentId: scan.documentId }).catch(() => undefined);
+        }
+        const badgeCleanup = badges.clearOrigin(origin).catch(() => undefined);
+        void retireStoredBadges(candidate => candidate === origin).catch(() => undefined);
+        pendingRevokes.delete(origin);
+        clearTimeout(timeout);
+        settle();
+        try {
+          if (!await ensureReady()) { respond({ ok: false, error: 'request-failed' }); return; }
+          await grants.revoke(origin);
+          await badgeCleanup;
+          if (!await isCurrentActiveTab(tabId) || senderOrigin((await chrome.tabs.get(tabId)).url) !== origin) {
+            respond({ ok: false, error: 'request-failed' }); return;
+          }
+          const state = await loadGrantState();
+          const permitted = await chrome.permissions.contains({ origins: [`${origin}/*`] });
+          respond({ ok: true, enabled: state.grants[origin]?.enabled === true && permitted
+            && await grants.isEnabled(origin, state.grants[origin].generation), permitted });
+        } catch (error) {
+          respond({ ok: false, error: error instanceof Error && error.message.startsWith('Revocation could not be confirmed')
+            ? 'revocation-unsafe' : 'request-failed' });
+        } finally { revoking.delete(origin); }
+      })().catch(lease.cancel);
+      return true;
+    }
+    if (request.type === CLEARCHOICE_POLICY_SET && request.global === 'off') {
+      for (const lease of pendingRevokes.values()) lease.cancel();
+      cancelOrigin(); grants.veto();
+      void retireStoredBadges(() => true).catch(() => undefined);
+      for (const [id, scan] of pending) {
         pending.delete(id);
         void chrome.tabs.sendMessage(scan.tabId, { type: CLEARCHOICE_DISABLE }, { documentId: scan.documentId }).catch(() => undefined);
       }
-      for (const affected of origin ? [origin] : badges.origins()) void badges.clearOrigin(affected).catch(() => undefined);
+      for (const affected of badges.origins()) void badges.clearOrigin(affected).catch(() => undefined);
     }
     if (isPolicyRequest(message) && message.type === CLEARCHOICE_POLICY_SET) {
       const off = 'global' in message && message.global === 'off';
@@ -790,13 +839,17 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
       void (async () => {
         try {
           if (!await permission) return { ok: false, error: 'permission-denied' };
+          await pendingRevokes.get(origin)?.decision;
           if (!current()) return { ok: false, error: 'operation-expired' };
           if (!await ensureReady()) return { ok: false, error: 'request-failed' };
           const checkpoint = async (): Promise<boolean> => {
+            await pendingRevokes.get(origin)?.decision;
             if (!current() || !await isCurrentActiveTab(tabId)) return false;
             const tab = await chrome.tabs.get(tabId);
-            return tab.id === tabId && senderOrigin(tab.url) === origin
-              && await chrome.permissions.contains({ origins: [`${origin}/*`] }) && current();
+            if (tab.id !== tabId || senderOrigin(tab.url) !== origin
+              || !await chrome.permissions.contains({ origins: [`${origin}/*`] })) return false;
+            await pendingRevokes.get(origin)?.decision;
+            return current();
           };
           if (!await checkpoint()) return { ok: false, error: 'operation-expired' };
           return await enableSite(origin, tabId, checkpoint);
