@@ -148,19 +148,57 @@ function cancelEnable(tabId: number): void {
 function cancelOrigin(origin?: string): void {
   for (const [tabId, operation] of enableOperations) if (!origin || operation.origin === origin) cancelEnable(tabId);
 }
+// The event can rule out unrelated badges, not prove that a covered origin
+// lost its last grant. Treat unrecognized patterns conservatively.
+function possiblyRemoved(origin: string, patterns: readonly string[]): boolean {
+  if (patterns.length === 0) return false;
+  if (!canonicalOrigin(origin)) return true;
+  const site = new URL(origin);
+  return patterns.some(pattern => {
+    if (pattern === '<all_urls>') return true;
+    const parts = /^(https?|\*):\/\/(\*|(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?)(?::\d+)?\/\*$/i.exec(pattern);
+    if (!parts) return true;
+    const scheme = parts[1].toLowerCase();
+    if (scheme !== '*' && `${scheme}:` !== site.protocol) return false;
+    const host = parts[2].toLowerCase().replace(/\.$/, '');
+    const hostname = site.hostname.replace(/\.$/, '');
+    if (host === '*') return true;
+    if (!host.startsWith('*.')) return hostname === host;
+    const suffix = host.slice(2);
+    return hostname === suffix || hostname.endsWith(`.${suffix}`);
+  });
+}
+async function retireStoredBadges(patterns: readonly string[]): Promise<void> {
+  if (patterns.length === 0) return;
+  for (const [key, value] of Object.entries(await chrome.storage.session.get(null))) {
+    const match = /^clearchoice\.badge\.(0|[1-9]\d{0,15})$/.exec(key);
+    if (!match || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const record = value as Record<string, unknown>;
+    if (Object.keys(record).length !== 3 || !['documentId', 'generation', 'origin'].every(field => Object.hasOwn(record, field))
+      || typeof record.documentId !== 'string' || !record.documentId
+      || typeof record.generation !== 'number' || !Number.isSafeInteger(record.generation) || record.generation < 0
+      || !canonicalOrigin(record.origin) || !possiblyRemoved(record.origin, patterns)) continue;
+    const tabId = Number(match[1]);
+    if (Number.isSafeInteger(tabId)) void badges.clearRecovered(tabId).catch(() => undefined);
+  }
+}
 chrome.permissions.onRemoved.addListener((removed) => {
   clearFiles();
   clearAllFileDocuments();
   // Invalidate before any asynchronous permission inspection or queue work.
   cancelOrigin();
+  const patterns = removed.origins ?? [];
+  const origins = badges.origins();
+  const retiring = new Set(origins.filter(origin => possiblyRemoved(origin, patterns)));
+  for (const origin of retiring) void badges.clearOrigin(origin).catch(() => undefined);
+  // Badge recovery must never delay checking or persisting a real revocation.
+  void retireStoredBadges(patterns).catch(() => undefined);
   void (async () => {
-    // Chrome's event may remove a broader pattern. Check each tracked origin;
-    // do not blank unrelated sites, and do not wait behind a blocked scan.
-    await Promise.allSettled(badges.origins().map(async (origin) => {
-      if (canonicalOrigin(origin) && !await chrome.permissions.contains({ origins: [`${origin}/*`] }))
+    await Promise.allSettled(origins.map(async (origin) => {
+      if (!retiring.has(origin) && canonicalOrigin(origin) && !await chrome.permissions.contains({ origins: [`${origin}/*`] }))
         await badges.clearOrigin(origin);
     }));
-    await grants.onRemoved(removed.origins ?? []);
+    await grants.onRemoved(patterns);
   })().catch(() => {
     // No authorization is granted from this event; the next startup retries reconciliation.
   });

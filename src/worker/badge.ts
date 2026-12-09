@@ -33,6 +33,12 @@ export function createTabBadges() {
     current: (value: BadgeCapture) => captures.get(value.tabId) === value,
     origins: () => [...new Set([...captures.values()].map((value) => value.origin))],
     clearTab,
+    async clearRecovered(tabId: number): Promise<void> {
+      // A session snapshot does not own any live capture, even at the same
+      // origin. Only the synchronous live path can retire that capture.
+      if (captures.has(tabId) || queues.has(tabId)) return;
+      await clearTab(tabId, false);
+    },
     async clearOrigin(origin: string): Promise<void> {
       await Promise.all([...captures.values()].filter((value) => value.origin === origin).map((value) => clearTab(value.tabId, false)));
     },
