@@ -1,4 +1,5 @@
 import { findingSources } from '../core/source-provenance';
+import { hasSensitiveSourceEvidence } from '../core/sensitive';
 import type { Finding } from '../core/types';
 import type { ViewFinding } from './observations';
 import { toLiveCandidate, isLiveBatch } from '../shared/live-findings';
@@ -21,7 +22,7 @@ export async function buildFindingBatchWithSources(findings: readonly Finding[],
     const sources = findingSources(finding);
     if (!sources?.length || sources.some(source => source === null) || sources.reduce<number>((n, source) => n + (source?.length ?? 0), 0) > 2048) return [];
     // Screen each complete source separately, without fabricated separators.
-    if (sources.some(source => !source || !toScreenedCandidate({ ...finding, evidence: source }, requestId))) return [];
+    if (sources.some(source => !source || hasSensitiveSourceEvidence(source) || !toScreenedCandidate({ ...finding, evidence: source }, requestId))) return [];
     const dto = toScreenedCandidate(finding, requestId);
     return dto ? [{ dto, finding }] : [];
   });
@@ -43,7 +44,7 @@ export async function buildLiveFindingBatchWithSources(findings: readonly ViewFi
     const sources = findingSources(finding);
     if (!sources?.length || sources.some(source => source === null) || sources.reduce<number>((n, source) => n + (source?.length ?? 0), 0) > 2048) return [];
     // Screen each complete source separately, without fabricated separators.
-    if (sources.some(source => !source || !toLiveCandidate({ ...finding, evidence: source }, requestId))) return [];
+    if (sources.some(source => !source || hasSensitiveSourceEvidence(source) || !toLiveCandidate({ ...finding, evidence: source }, requestId))) return [];
     const dto = toLiveCandidate(finding, requestId);
     return dto ? [{ dto, finding }] : [];
   });

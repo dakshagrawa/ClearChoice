@@ -8,8 +8,8 @@ const SECURITY_CODE = /\b(?:cvv2?|cvc|security[\s-]*code)\b\s*(?:[:#-]\s*)?\d{3,
 
 // Only explicit labels plus delimiters are in scope. Inspect one complete,
 // bounded identifier-like value, not an arbitrary span of visible prose.
-function hasLabeledPrivateValue(text: string): boolean {
-  const labels = /\b(?:account\s+number|access\s+token|password|license\s+code)\s*[:=#]/gi;
+function hasLabeledPrivateValue(text: string, completeSource = false): boolean {
+  const labels = /\b(?:(access\s+token|password)|account\s+number|license\s+code)\s*[:=#]/gi;
   const word = (c: string) => /^[a-z0-9]$/i.test(c);
   const part = (c: string) => /^[a-z0-9_+/=-]$/i.test(c);
   const space = (c: string) => /^\s$/.test(c);
@@ -29,6 +29,7 @@ function hasLabeledPrivateValue(text: string): boolean {
       i++;
     }
     if (!hasWord) continue;
+    if (completeSource && match[1]) return true;
     if (close && text[i] === close) return true;
     else if (close && /["'“”‘’]/.test(text[i] ?? '')) return true;
     else if (close && i < text.length && !space(text[i]) && !terminal(text[i])) continue;
@@ -56,4 +57,9 @@ export function hasSensitiveDisplayData(text: string): boolean {
 /** Strict admission for new evidence; historical decoding remains unchanged. */
 export function hasSensitiveEvidence(text: string): boolean {
   return hasSensitiveDisplayData(text) || hasLabeledPrivateValue(text);
+}
+
+/** Screen authoritative raw sources before either DTO builder, including prose after a credential. */
+export function hasSensitiveSourceEvidence(text: string): boolean {
+  return hasSensitiveDisplayData(text) || hasLabeledPrivateValue(text, true);
 }
