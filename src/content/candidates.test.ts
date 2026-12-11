@@ -215,6 +215,35 @@ it.each(['Password', 'License Code'])('A1 screens complete injected provenance b
   expect([v2.batch.findings.length, v2.eligibleFindings.length, v3.batch.findings.length, v3.eligibleFindings.length]).toEqual([0, 0, 0, 0]);
 });
 
+// Complete-source privacy: fabricated static text only. Explicit labels can also
+// quarantine benign prose; the source classifier cannot distinguish intent.
+it.each([
+  ['ordinary recurring positive control', 'Plan costs $18 per month', 1, 1],
+  ['terminal punctuation already refused', 'Access token: SyntheticQzxAd. Plan costs $18 per month', 0, 0],
+  ['explicit access token continuation', 'Access token: SyntheticQzxAd renews at $18 per month', 1, 0],
+  ['explicit password continuation', 'Password: SyntheticQzxAd renews at $18 per month', 1, 0],
+  ['split inline value continuation', 'Access token: <span>SyntheticQzxAd</span> renews at $18 per month', 1, 0],
+  ['benign explicit-label prose limitation', 'Access token: guidance renews at $18 per month', 1, 0],
+])('T04 complete-source: %s', async (_name, fragment, detectorCount, eligibleCount) => {
+  document.body.innerHTML = `<main><h1>Checkout</h1><p>Order summary</p><p>Total $18</p><p>${fragment}</p><button>Place order</button></main>`;
+  const findings = detectRecurringCharges(document.body);
+  expect(findings).toHaveLength(detectorCount);
+  const v2 = await buildFindingBatchWithSources(findings, requestId);
+  const v3 = await buildLiveFindingBatchWithSources(findings, requestId);
+  expect([v2.batch.findings.length, v2.eligibleFindings.length, v3.batch.findings.length, v3.eligibleFindings.length]).toEqual(Array(4).fill(eligibleCount));
+  expect(JSON.stringify([v2.batch, v3.batch])).not.toContain('SyntheticQzxAd');
+});
+
+it('T04 complete-source: independently sensitive recorded source excludes both wires', async () => {
+  document.body.innerHTML = '<main><p>Plan costs $18 per month</p></main>';
+  const findings = detectRecurringCharges(document.body);
+  expect(findings).toHaveLength(1);
+  recordSources(findings[0], ['Plan costs $18 per month', 'Access token: SyntheticQzxAd renews later']);
+  const v2 = await buildFindingBatchWithSources(findings, requestId);
+  const v3 = await buildLiveFindingBatchWithSources(findings, requestId);
+  expect([v2.batch.findings.length, v2.eligibleFindings.length, v3.batch.findings.length, v3.eligibleFindings.length]).toEqual([0, 0, 0, 0]);
+});
+
 it('A1 screens bounded raw detector provenance across inline nodes', async () => {
   document.body.innerHTML = '<main><aside>Order summary — Subtotal: $24</aside><section>Membership renews automatically for $12 per month. Pass<b>word</b>: violet-token.</section><button>Place order</button></main>';
   const findings = detectRecurringCharges(document.body);
