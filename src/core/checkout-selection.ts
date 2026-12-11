@@ -112,8 +112,9 @@ export function selectedOffers(root: Element, index: CheckoutIndex = indexChecko
         candidate = candidate.parentElement;
       }
     }
-    if (withheld && rawSources.length > 1 && rawSources.reduce<number>((n, source) => n + (source?.length ?? 0), 0) <= 2048
-        && rawSources.some(source => source !== null && hasSensitiveSourceEvidence(source, true))) {
+    if (withheld && rawSources.length > 1 && (rawSources.some(source => source === null)
+        || rawSources.reduce<number>((n, source) => n + (source?.length ?? 0), 0) > 2048
+        || rawSources.some(source => source !== null && hasSensitiveSourceEvidence(source, true)))) {
       // The already-validated source association remains authoritative even when no offer finding is emitted.
       for (const element of rawElements) withheld.add(element);
     }

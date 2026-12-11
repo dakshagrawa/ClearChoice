@@ -259,3 +259,42 @@ it.each([1, 2] as const)('punctuated credential context is withheld from file ex
  expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FILE_ADMIT', version: 1, requestId: 'file-source-privacy' });
  expect(Array.from(document.querySelectorAll('div')).some(el => !!el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))).toBe(false);
 });
+// Exercise the registered file content listener rather than calling a builder directly.
+it.each([1, 2] as const)('over-budget linked credentials are withheld from file extract v%s', async version => {
+ await boot();
+ const eligiblePadding = 'ordinary '.repeat(229);
+ expect(eligiblePadding.length).toBe(2061);
+ document.body.innerHTML = `<main><h1>Checkout</h1><p>Order summary — Subtotal: $24</p><div><input type="checkbox" checked aria-labelledby="warning-name" aria-describedby="warning-price pad-a pad-b"><span id="warning-name">Access token:</span><span id="warning-price">SyntheticMqxZt. Billing costs $8 per month</span></div><p id="pad-a">${eligiblePadding.slice(0, 1030)}</p><p id="pad-b">${eligiblePadding.slice(1030)}</p><div><input type="checkbox" checked aria-labelledby="safe-name" aria-describedby="safe-price"><span id="safe-name">VIP offer</span><span id="safe-price">Monthly cost $11 per month</span></div><button>Place order</button></main>`;
+ const input = [...document.querySelectorAll('input')];
+ const guarded = input.map(el => vi.spyOn(el, 'value', 'get').mockImplementation(() => { throw new Error('form read'); }));
+ const before = document.querySelector('main')!.innerHTML;
+ const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version, epoch: 0, requestId: 'file-source-privacy' });
+ expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1 } });
+ const serialized = JSON.stringify(result);
+ expect(serialized.includes('Monthly cost $11 per month')).toBe(true);
+ expect({ markerPresent: serialized.includes('SyntheticMqxZt') }).toEqual({ markerPresent: false });
+ expect(guarded.every(spy => spy.mock.calls.length === 0)).toBe(true);
+ expect(document.querySelector('main')!.innerHTML).toBe(before);
+ expect(sendMessage).toHaveBeenCalledTimes(1);
+ expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FILE_ADMIT', version: 1, requestId: 'file-source-privacy' });
+ expect(Array.from(document.querySelectorAll('div')).some(el => !!el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))).toBe(false);
+});
+
+// Conservative refusal also applies to clean over-budget associations.
+it.each([1, 2] as const)('over-budget clean links retain unrelated file output v%s', async version => {
+ await boot();
+ const padding = 'ordinary '.repeat(229);
+ document.body.innerHTML = `<main><h1>Checkout</h1><p>Order summary — Subtotal: $24</p><div><input type="checkbox" checked aria-labelledby="long-name" aria-describedby="long-price pad-a pad-b"><span id="long-name">VIP offer</span><span id="long-price">Monthly cost $8 per month</span></div><p id="pad-a">${padding.slice(0, 1030)}</p><p id="pad-b">${padding.slice(1030)}</p><div><input type="checkbox" checked aria-labelledby="safe-name" aria-describedby="safe-price"><span id="safe-name">VIP offer</span><span id="safe-price">Monthly cost $11 per month</span></div><button>Place order</button></main>`;
+ const guarded = [...document.querySelectorAll('input')].map(el => vi.spyOn(el, 'value', 'get').mockImplementation(() => { throw new Error('form read'); }));
+ const before = document.querySelector('main')!.innerHTML;
+ const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version, epoch: 0, requestId: 'file-budget-control' });
+ expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1 } });
+ const serialized = JSON.stringify(result);
+ expect(serialized).toContain('Monthly cost $11 per month');
+ expect(serialized).not.toContain('Monthly cost $8 per month');
+ expect(guarded.every(spy => spy.mock.calls.length === 0)).toBe(true);
+ expect(document.querySelector('main')!.innerHTML).toBe(before);
+ expect(sendMessage).toHaveBeenCalledTimes(1);
+ expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FILE_ADMIT', version: 1, requestId: 'file-budget-control' });
+ expect(Array.from(document.querySelectorAll('div')).some(el => !!el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))).toBe(false);
+});
