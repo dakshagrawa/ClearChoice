@@ -221,3 +221,41 @@ it('T04 regression: file ignores unbound Analyze without persistence or page UI'
  await Promise.resolve(); expect(reply).not.toHaveBeenCalled();
  expect(sendMessage).not.toHaveBeenCalled(); expect(document.querySelector('[data-clearchoice-panel]')).toBeNull();
 });
+
+// Exercise the registered file content listener rather than calling a builder directly.
+it.each([1, 2] as const)('cross-source credential is withheld from file extract v%s', async version => {
+ await boot();
+ document.body.innerHTML = '<main><h1>Checkout</h1><p>Order summary — Subtotal: $24</p><div><input type="checkbox" checked aria-labelledby="warning-name" aria-describedby="warning-price"><span id="warning-name">Access token:</span><span id="warning-price">SyntheticMqxZt $8 per month</span></div><div><input type="checkbox" checked aria-labelledby="safe-name" aria-describedby="safe-price"><span id="safe-name">VIP offer</span><span id="safe-price">Monthly cost $11 per month</span></div><button>Place order</button></main>';
+ const input = [...document.querySelectorAll('input')];
+ const guarded = input.map(el => vi.spyOn(el, 'value', 'get').mockImplementation(() => { throw new Error('form read'); }));
+ const before = document.querySelector('main')!.innerHTML;
+ const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version, epoch: 0, requestId: 'file-source-privacy' });
+ expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1 } });
+ const serialized = JSON.stringify(result);
+ expect(serialized.includes('Monthly cost $11 per month')).toBe(true);
+ expect({ markerPresent: serialized.includes('SyntheticMqxZt') }).toEqual({ markerPresent: false });
+ expect(guarded.every(spy => spy.mock.calls.length === 0)).toBe(true);
+ expect(document.querySelector('main')!.innerHTML).toBe(before);
+ expect(sendMessage).toHaveBeenCalledTimes(1);
+ expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FILE_ADMIT', version: 1, requestId: 'file-source-privacy' });
+ expect(Array.from(document.querySelectorAll('div')).some(el => !!el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))).toBe(false);
+});
+
+// Exercise the registered file content listener rather than calling a builder directly.
+it.each([1, 2] as const)('punctuated credential context is withheld from file extract v%s', async version => {
+ await boot();
+ document.body.innerHTML = '<main><h1>Checkout</h1><p>Order summary — Subtotal: $24</p><div><input type="checkbox" checked aria-labelledby="warning-name" aria-describedby="warning-price"><span id="warning-name">Access token:</span><span id="warning-price">SyntheticMqxZt. Billing costs $8 per month</span></div><div><input type="checkbox" checked aria-labelledby="safe-name" aria-describedby="safe-price"><span id="safe-name">VIP offer</span><span id="safe-price">Monthly cost $11 per month</span></div><button>Place order</button></main>';
+ const input = [...document.querySelectorAll('input')];
+ const guarded = input.map(el => vi.spyOn(el, 'value', 'get').mockImplementation(() => { throw new Error('form read'); }));
+ const before = document.querySelector('main')!.innerHTML;
+ const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version, epoch: 0, requestId: 'file-source-privacy' });
+ expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1 } });
+ const serialized = JSON.stringify(result);
+ expect(serialized.includes('Monthly cost $11 per month')).toBe(true);
+ expect({ markerPresent: serialized.includes('SyntheticMqxZt') }).toEqual({ markerPresent: false });
+ expect(guarded.every(spy => spy.mock.calls.length === 0)).toBe(true);
+ expect(document.querySelector('main')!.innerHTML).toBe(before);
+ expect(sendMessage).toHaveBeenCalledTimes(1);
+ expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FILE_ADMIT', version: 1, requestId: 'file-source-privacy' });
+ expect(Array.from(document.querySelectorAll('div')).some(el => !!el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))).toBe(false);
+});

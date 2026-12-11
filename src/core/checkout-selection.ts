@@ -1,6 +1,6 @@
 import { recordSources } from './source-provenance';
 import { makeFinding } from './dedupe';
-import { hasSensitiveEvidence } from './sensitive';
+import { hasSensitiveEvidence, hasSensitiveSourceEvidence } from './sensitive';
 import { hasUnsafeUrlText } from '../shared/finding-dto';
 import { hasLiteralPositiveAmount } from './checkout-billing';
 import { indexCheckout, type CheckoutIndex } from './checkout-selection-index';
@@ -28,7 +28,7 @@ function safe(text: string, borrowed = false): boolean {
   });
 }
 export interface SelectedOffer { finding: Finding; offer: Element; control: HTMLInputElement; regions: Element[]; }
-export function selectedOffers(root: Element, index: CheckoutIndex = indexCheckout(root)): SelectedOffer[] {
+export function selectedOffers(root: Element, index: CheckoutIndex = indexCheckout(root), withheld?: Set<Element>): SelectedOffer[] {
   if (!index.valid) return [];
   const allIds = new Map<string, number>();
   const owners = new Map<string, Set<Element>>(); const labelsById = new Map<string, HTMLLabelElement[]>(); let refWork = 0;
@@ -82,6 +82,7 @@ export function selectedOffers(root: Element, index: CheckoutIndex = indexChecko
     const rawElements: Element[] = label ? [label] : [];
     let text = label ? index.nodes[index.byElement.get(label)!].text : '';
     let offer: Element = label ?? control;
+    let sourceTextSafe = true;
     const names = (control.getAttribute('aria-labelledby') ?? '').trim().split(/\s+/).filter(Boolean);
     if (new Set(names).size !== names.length || names.some(id => allIds.get(id) !== 1 || index.ids.get(id)?.length !== 1 || owners.get(id)?.size !== 1 || overlapping.has(id))) continue;
     if (names.length) {
@@ -89,7 +90,7 @@ export function selectedOffers(root: Element, index: CheckoutIndex = indexChecko
       rawElements.push(...names.map(id => index.ids.get(id)![0]));
       rawSources.push(...names.map(id => index.nodes[index.byElement.get(index.ids.get(id)![0])!].raw));
       const namesText = names.map(id => index.nodes[index.byElement.get(index.ids.get(id)![0])!].text);
-      if (namesText.some(item => !safe(item, true))) continue;
+      sourceTextSafe = !namesText.some(item => !safe(item, true));
       text = [text, ...namesText].filter(Boolean).join(' ');
     }
     const refs = (control.getAttribute('aria-describedby') ?? '').trim().split(/\s+/).filter(Boolean);
@@ -99,7 +100,7 @@ export function selectedOffers(root: Element, index: CheckoutIndex = indexChecko
       rawElements.push(...refs.map(id => index.ids.get(id)![0]));
       rawSources.push(...refs.map(id => index.nodes[index.byElement.get(index.ids.get(id)![0])!].raw));
       const descriptions = refs.map(id => index.nodes[index.byElement.get(index.ids.get(id)![0])!].text);
-      if (descriptions.some(item => !safe(item, true))) continue;
+      sourceTextSafe &&= !descriptions.some(item => !safe(item, true));
       text = [text, ...descriptions].filter(Boolean).join(' ');
       let candidate = control.parentElement;
       while (candidate && index.byElement.has(candidate)) {
@@ -111,7 +112,12 @@ export function selectedOffers(root: Element, index: CheckoutIndex = indexChecko
         candidate = candidate.parentElement;
       }
     }
-    if (!safe(text)) continue;
+    if (withheld && rawSources.length > 1 && rawSources.reduce<number>((n, source) => n + (source?.length ?? 0), 0) <= 2048
+        && rawSources.some(source => source !== null && hasSensitiveSourceEvidence(source, true))) {
+      // The already-validated source association remains authoritative even when no offer finding is emitted.
+      for (const element of rawElements) withheld.add(element);
+    }
+    if (!sourceTextSafe || !safe(text)) continue;
     const amounts = text.match(/(?:[$€£]\s*\d[\d.,]*|(?<![\d.,])\b\d[\d.,]*\s*(?:USD|EUR|GBP)\b)/gi) ?? [];
     if (amounts.filter(amount => hasLiteralPositiveAmount(amount)).length > 1) continue;
     if (!safe(text) || (!legacyPaid(text) && !hasLiteralPositiveAmount(text))) continue;

@@ -4,7 +4,7 @@ import { classifyCheckoutContext } from '../core/context';
 import { CLEARCHOICE_FILE_EXTRACT, CLEARCHOICE_FILE_ADMIT, CLEARCHOICE_FILE_VALIDATE, CLEARCHOICE_FILE_INVALIDATE, CLEARCHOICE_FILE_PUBLISH, CLEARCHOICE_FILE_CLEAR, CLEARCHOICE_FILE_CLEAR_ALL, isFileEvidenceSafe } from '../shared/messages';
 import { removeFileCard, renderFileCard } from './file-card';
 import type { FileFinding } from '../shared/messages';
-import { detectPreselectedAddons, detectRecurringCharges } from '../core/detector';
+import { detectCheckoutScan } from '../core/detector';
 import type { AnalysisResult, Finding } from '../core/types';
 import {
   CLEARCHOICE_DISMISSED_GET,
@@ -159,19 +159,19 @@ function inDomOrder(left: Finding, right: Finding): number {
   return leftElement.compareDocumentPosition(rightElement) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
 }
 
-function analyzePage(): AnalysisResult {
-  return {
-    findings: [
-      ...detectRecurringCharges(document.documentElement),
-      ...detectPreselectedAddons(document.documentElement),
-    ].sort(inDomOrder),
-  };
+function analyzePage(): AnalysisResult & { withheld: ReadonlySet<Element> } {
+  const { findings, withheld } = detectCheckoutScan(document.documentElement);
+  return { findings: removeWithheldSources(findings, withheld).sort(inDomOrder), withheld };
+}
+
+function removeWithheldSources<T extends ViewFinding>(findings: readonly T[], withheld: ReadonlySet<Element>): T[] {
+  return findings.filter(finding => !findingSourceElements(finding)?.some(element => withheld.has(element)));
 }
 
 async function analyzeLivePage(signal?: AbortSignal): Promise<ViewResult> {
-  const legacy = analyzePage().findings;
+  const { findings: legacy, withheld } = analyzePage();
   const additional = await observeCheckout(document.documentElement, signal);
-  return { findings: [...legacy, ...additional].sort((left, right) => {
+  return { findings: [...legacy, ...removeWithheldSources(additional, withheld)].sort((left, right) => {
     const a = findingSourceElements(left)?.[0], b = findingSourceElements(right)?.[0];
     if (!a || !b || a === b) return left.id.localeCompare(right.id);
     return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;

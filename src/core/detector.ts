@@ -37,3 +37,12 @@ export function detectRecurringCharges(root: Element): Finding[] {
 export function detectPreselectedAddons(root: Element): Finding[] {
   return selectedOffers(root).map(({ finding }) => finding);
 }
+
+/** Share the original scan index and exact withheld source identities across consumer paths. */
+export function detectCheckoutScan(root: Element): { findings: Finding[]; withheld: ReadonlySet<Element> } {
+  const index = indexCheckout(root);
+  const withheld = new Set<Element>();
+  const offers = selectedOffers(root, index, withheld);
+  const recurring = recurringRecords(root, index);
+  return { findings: [...recurring.map(({ finding }) => finding), ...offers.map(({ finding }) => finding)], withheld };
+}
