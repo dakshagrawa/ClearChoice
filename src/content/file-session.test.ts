@@ -298,3 +298,31 @@ it.each([1, 2] as const)('over-budget clean links retain unrelated file output v
  expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FILE_ADMIT', version: 1, requestId: 'file-budget-control' });
  expect(Array.from(document.querySelectorAll('div')).some(el => !!el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))).toBe(false);
 });
+
+// The per-source completeness check is independent of the combined-source cap.
+it.each([[1, true], [2, true], [1, false], [2, false]] as const)(
+ 'file extract v%s handles incomplete associated source (incomplete=%s)', async (version, incomplete) => {
+  await boot();
+  const padding = 'ordinary '.repeat(incomplete ? 120 : 100).trim();
+  const linkedPrice = 'Monthly cost $8 per month';
+  const separatePrice = 'Monthly cost $11 per month';
+  document.body.innerHTML = `<main><h1>Checkout</h1><p>Order summary — Subtotal: $24</p><input type="checkbox" checked aria-labelledby="linked-name" aria-describedby="linked-price linked-notes"><span id="linked-name">VIP offer</span><p id="linked-price">${linkedPrice}</p><p id="linked-notes"><button type="button">${padding}</button><span>${padding}</span></p><p>${separatePrice}</p><button>Place order</button></main>`;
+  const guarded = [...document.querySelectorAll('input')].map(el => vi.spyOn(el, 'value', 'get').mockImplementation(() => { throw new Error('form read'); }));
+  const before = document.querySelector('main')!.innerHTML;
+  const { indexCheckout } = await import('../core/checkout-selection-index');
+  const index = indexCheckout(document.documentElement);
+  const source = (id: string) => index.nodes[index.byElement.get(document.getElementById(id)!)!].raw;
+  expect(index.valid).toBe(true);
+  expect(source('linked-notes') === null).toBe(incomplete);
+  expect([source('linked-name'), source('linked-price'), source('linked-notes')].reduce<number>((n, part) => n + (part?.length ?? 0), 0)).toBeLessThanOrEqual(2048);
+  const requestId = 'incomplete-file-check';
+  const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version, epoch: 0, requestId });
+  expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1 } });
+  const serialized = JSON.stringify(result);
+  expect(serialized).toContain(separatePrice);
+  expect({ linkedFindingPresent: serialized.includes(linkedPrice) }).toEqual({ linkedFindingPresent: !incomplete });
+  expect(guarded.every(spy => spy.mock.calls.length === 0)).toBe(true);
+  expect(document.querySelector('main')!.innerHTML).toBe(before);
+  expect(sendMessage.mock.calls).toEqual([[{ type: 'CLEARCHOICE_FILE_ADMIT', version: 1, requestId }]]);
+  expect(document.querySelector('[data-clearchoice-panel]')).toBeNull();
+ });
