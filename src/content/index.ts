@@ -1,4 +1,5 @@
 import { groupLiveCheckoutFindings } from '../core/checkout-group';
+import { checkoutSourcesMatch } from '../core/checkout-selection-index';
 import { findingSourceElements, findingSources } from '../core/source-provenance';
 import { classifyCheckoutContext } from '../core/context';
 import { CLEARCHOICE_FILE_EXTRACT, CLEARCHOICE_FILE_ADMIT, CLEARCHOICE_FILE_VALIDATE, CLEARCHOICE_FILE_INVALIDATE, CLEARCHOICE_FILE_PUBLISH, CLEARCHOICE_FILE_CLEAR, CLEARCHOICE_FILE_CLEAR_ALL, isFileEvidenceSafe } from '../shared/messages';
@@ -78,6 +79,21 @@ function invalidateFile(): void {
 }
 const fileScanLive = (requestId: string): boolean => fileMode && fileScan?.requestId === requestId
   && fileScan.revision === documentRevision && Date.now() < fileScan.expires;
+
+function legacyFileSourcesStillCurrent(sources: readonly ViewFinding[]): boolean {
+  const expected = new Map<Element, string>();
+  for (const finding of sources) {
+    const raw = findingSources(finding);
+    const elements = findingSourceElements(finding);
+    if (!raw?.length || !elements || raw.length !== elements.length) return false;
+    for (const [i, element] of elements.entries()) {
+      const text = raw[i];
+      if (text == null || (expected.has(element) && expected.get(element) !== text)) return false;
+      expected.set(element, text);
+    }
+  }
+  return checkoutSourcesMatch(document.documentElement, expected);
+}
 
 export async function submitAutomaticStatus(generation: number, status: AutomaticDocumentStatus['status'], signal?: AbortSignal, live: () => boolean = () => true): Promise<void> {
   const requestId = createScanRequestId();
@@ -401,6 +417,7 @@ if (!pageWindow[contentSentinel]) {
         fileScan = scan;
         const scope = startManualScope(() => undefined);
         try {
+          if (document.designMode?.toLowerCase() === 'on') throw new Error('File document is editable');
           const status = classifyCheckoutContext(document.documentElement);
           const result = status === 'supported' ? (request.version === 2 ? await analyzeLivePage(scope.signal) : analyzePage()) : { findings: [] };
           if (!scope.live()) throw new Error('File source changed');
@@ -440,7 +457,10 @@ if (!pageWindow[contentSentinel]) {
           sendResponse({ ok: true, requestId: request.requestId }); return;
         }
         if (!fileScanLive(request.requestId) || !fileScan?.findings || !fileScan.status) throw new Error('File display expired');
+        if (document.designMode?.toLowerCase() === 'on') throw new Error('File document is editable');
         const sources = fileScan.sources ?? [];
+        // Live grouping already rebinds its source identities. Legacy file publication must do so too.
+        if (!fileScan.batch && !legacyFileSourcesStillCurrent(sources)) throw new Error('File source changed');
         const groups = fileScan.batch ? groupLiveCheckoutFindings(document.documentElement, sources, fileScan.batch) : undefined;
         const actions = createSourceActions(sources, () => fileDisplayId === request.requestId);
         renderFileCard(fileScan.findings, fileScan.status, invalidateFile, index => actions.show(sources[index]?.id), actions.stop, groups);
