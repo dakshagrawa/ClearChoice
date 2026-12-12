@@ -38,6 +38,7 @@ export async function observeChoiceSize(group: Element): Promise<ChoiceSizeObser
   const win = doc.defaultView;
   if (!win || !group.isConnected || group.getRootNode() !== doc) return null;
   const getSnapshot = (): Snapshot | null => {
+    if (doc.designMode?.toLowerCase() === 'on') return null;
     if (!group.isConnected || !(group.matches('[role="radiogroup"]') || group.matches('fieldset'))) return null;
     // The legend is read before label checks below. Exclude the group and its
     // ancestors first so inherited editable text never reaches that getter.

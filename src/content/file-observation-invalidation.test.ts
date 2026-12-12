@@ -62,3 +62,32 @@ it.each(['unchanged', 'replace'])('file v2 observed source %s during real observ
   }
   expect(sendMessage.mock.calls.map(([m]) => m.type)).toEqual(['CLEARCHOICE_FILE_ADMIT']);
 });
+
+it('file v2 rejects if the document becomes editable while observation is suspended', async () => {
+  geometry();
+  vi.stubGlobal('location', { protocol: 'file:', origin: 'null', href: 'file:///synthetic' });
+  const addListener = vi.fn();
+  const sendMessage = vi.fn(async (message: { type: string; requestId: string }) => message.type === 'CLEARCHOICE_FILE_ADMIT' ? { ok: true, requestId: message.requestId } : { ok: false });
+  vi.stubGlobal('chrome', { runtime: { id: 'extension', onMessage: { addListener }, sendMessage } });
+  document.body.innerHTML = '<form><p>Order total $20</p><p id="source">A service fee applies to this order.</p><fieldset><legend>Choice</legend></fieldset><button>Place order</button></form>';
+  await import('./index');
+  const dispatch = (message: unknown) => new Promise(resolve => addListener.mock.calls[0][0](message, { id: 'extension' }, resolve));
+  const pending = dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 2, epoch: 0, requestId: 'observation-scan' });
+  await vi.waitFor(() => expect(entered).toBe(1));
+  const text = document.querySelector('#source')!.firstChild!;
+  const initial = text.nodeValue;
+  const descriptor = Object.getOwnPropertyDescriptor(document, 'designMode');
+  let reads = 0;
+  Object.defineProperty(document, 'designMode', { configurable: true, value: 'on' });
+  Object.defineProperty(text, 'nodeValue', { configurable: true, get() { reads++; return initial; } });
+  try {
+    release(null);
+    const reply = await pending;
+    const publish = await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'observation-scan' });
+    expect({ reads, reply, publish }).toEqual({ reads: 0, reply: { ok: false, error: 'request-failed' }, publish: { ok: false, error: 'request-failed' } });
+    expect(Array.from(document.querySelectorAll('div')).some(el => el.shadowRoot)).toBe(false);
+  } finally {
+    if (descriptor) Object.defineProperty(document, 'designMode', descriptor);
+    else Reflect.deleteProperty(document, 'designMode');
+  }
+});

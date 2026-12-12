@@ -420,12 +420,13 @@ if (!pageWindow[contentSentinel]) {
           if (document.designMode?.toLowerCase() === 'on') throw new Error('File document is editable');
           const status = classifyCheckoutContext(document.documentElement);
           const result = status === 'supported' ? (request.version === 2 ? await analyzeLivePage(scope.signal) : analyzePage()) : { findings: [] };
-          if (!scope.live()) throw new Error('File source changed');
+          if (!scope.live() || document.designMode?.toLowerCase() === 'on') throw new Error('File source changed');
           const findings = result.findings.filter(finding => isFileEvidenceSafe(finding.evidence)
             && (request.version === 1 || findingSources(finding)?.every(source => source !== null && isFileEvidenceSafe(source))));
           const built = request.version === 2 ? await buildLiveFindingBatchWithSources(findings, request.requestId)
             : await buildFindingBatchWithSources(findings as Finding[], request.requestId);
-          if (!scope.live() || fileScan !== scan || !fileScanLive(request.requestId)) throw new Error('File scan superseded');
+          if (!scope.live() || fileScan !== scan || !fileScanLive(request.requestId)
+              || document.designMode?.toLowerCase() === 'on') throw new Error('File scan superseded');
           fileScan.findings = built.batch.findings.map(({ kind, reason, screenedExcerpt }) => ({ kind, reason, screenedExcerpt }));
           fileScan.sources = built.eligibleFindings;
           fileScan.batch = built.batch.version === 3 ? built.batch : undefined;

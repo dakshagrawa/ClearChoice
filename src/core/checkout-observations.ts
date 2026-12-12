@@ -166,7 +166,7 @@ function scan(root: Element, deadline: number): Scan | null {
 /** Inactive, local-only scan. No listeners or background scanning are installed. */
 export async function detectCheckoutObservations(root: Element, signal?: AbortSignal): Promise<CheckoutObservation[]> {
   const win = root.ownerDocument.defaultView;
-  if (!win || signal?.aborted) return [];
+  if (!win || signal?.aborted || root.ownerDocument.designMode?.toLowerCase() === 'on') return [];
   const deadline = win.performance.now() + 300;
   try {
     const first = scan(root, deadline);
@@ -187,7 +187,8 @@ export async function detectCheckoutObservations(root: Element, signal?: AbortSi
     win.clearTimeout(timer);
     win.removeEventListener('pagehide', pagehide);
     if (abort) signal?.removeEventListener('abort', abort);
-    if (!measured || ended || signal?.aborted || win.performance.now() >= deadline || root.ownerDocument.visibilityState !== 'visible') return [];
+    if (!measured || ended || signal?.aborted || win.performance.now() >= deadline || root.ownerDocument.visibilityState !== 'visible'
+        || root.ownerDocument.designMode?.toLowerCase() === 'on') return [];
     const second = scan(root, deadline);
     if (!second || win.performance.now() >= deadline || second.form !== first.form || second.action !== first.action || second.groups.length !== first.groups.length || second.groups.some((g, i) => g !== first.groups[i]) || second.texts.length !== first.texts.length || second.texts.some((t, i) => t.element !== first.texts[i].element || t.source !== first.texts[i].source)) return [];
     const result: CheckoutObservation[] = [];

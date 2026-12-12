@@ -55,6 +55,7 @@ export function createSourceActions(findings: readonly ViewFinding[], live: () =
   let active = true; let nodes: HTMLElement[] = []; let timer: ReturnType<typeof setTimeout> | undefined;
   let observer: MutationObserver | undefined; let current: string | undefined;
   const valid = (id: string) => {
+    if (doc.designMode?.toLowerCase() === 'on') return false;
     const entry = entries.get(id);
     if (!active || !live() || (document !== doc || !entryKey || navigation?.currentEntry?.key !== entryKey) || !entry?.raw?.length || entry.raw.length !== entry.elements?.length) return false;
     return entry.elements.every((element, index) => element.ownerDocument === doc && element.isConnected && element.getRootNode() === doc
