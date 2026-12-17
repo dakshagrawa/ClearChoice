@@ -253,3 +253,61 @@ it('A1 screens bounded raw detector provenance across inline nodes', async () =>
   const v3 = await buildLiveFindingBatchWithSources(findings, requestId);
   expect([v2.batch.findings.length, v2.eligibleFindings.length, v3.batch.findings.length, v3.eligibleFindings.length]).toEqual([0, 0, 0, 0]);
 });
+
+// #757: Fail closed on all explicit [:=#]-delimited labels (including account number
+// and license code) followed by prose continuations; delimiter-free prose stays admitted.
+it.each([
+  ['explicit license code continuation', 'License code: QzxA7ff3 renews with this plan at $18 per month', 1, 0],
+  ['explicit license code equals continuation', 'License code=QzxA7ff3 renews with this plan at $18 per month', 1, 0],
+  ['explicit license code hash continuation', 'License code#QzxA7ff3 renews with this plan at $18 per month', 1, 0],
+  ['explicit account number alphanumeric continuation', 'Account number: QzxA7ff3 renews with this plan at $18 per month', 1, 0],
+  ['explicit account number equals continuation', 'Account number=QzxA7ff3 renews with this plan at $18 per month', 1, 0],
+  ['split inline license code continuation', 'License code: Qzx<span>A7ff3</span> renews with this plan at $18 per month', 1, 0],
+  ['approved fail-closed limitation: delimited license prose', 'License code: included with the plan at $18 per month', 1, 0],
+  ['approved fail-closed limitation: delimited license duration', 'License code: 2-year coverage included with the plan at $18 per month', 1, 0],
+  ['approved fail-closed limitation: delimited license ordinal', 'License code: 1st activation included with the plan at $18 per month', 1, 0],
+  ['delimiter-free license and account disclosure remains admitted', 'License code included and account number optional with plan at $18 per month', 1, 1],
+])('T04 #757 complete-source label screening: %s', async (_name, fragment, detectorCount, eligibleCount) => {
+  document.body.innerHTML = `<main><h1>Checkout</h1><p>Order summary</p><p>Total $18</p><p>${fragment}</p><button>Place order</button></main>`;
+  const findings = detectRecurringCharges(document.body);
+  expect(findings).toHaveLength(detectorCount);
+  const v2 = await buildFindingBatchWithSources(findings, requestId);
+  const v3 = await buildLiveFindingBatchWithSources(findings, requestId);
+  expect([v2.batch.findings.length, v2.eligibleFindings.length, v3.batch.findings.length, v3.eligibleFindings.length]).toEqual(Array(4).fill(eligibleCount));
+  expect(JSON.stringify([v2.batch, v3.batch])).not.toContain('QzxA7ff3');
+});
+
+it('T04 #757: dangling explicit license/account labels across multi-source add-ons are withheld', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  const root = document.createElement('div');
+  root.innerHTML = '<input type="checkbox" checked aria-labelledby="name" aria-describedby="price"><span id="name">License code:</span><span id="price">QzxA7ff3 $9 per month</span>';
+  document.body.append(root);
+  try {
+    const addon = detectPreselectedAddons(root);
+    expect(addon).toHaveLength(1);
+    const v2 = await buildFindingBatchWithSources(addon, requestId);
+    const v3 = await buildLiveFindingBatchWithSources(addon, requestId);
+    expect([v2.batch.findings.length, v3.batch.findings.length]).toEqual([0, 0]);
+    expect(JSON.stringify([v2.batch, v3.batch])).not.toContain('QzxA7ff3');
+  } finally {
+    root.remove();
+  }
+});
+
+it('T04 #757: legacy hasSensitiveDisplayData and hasSensitiveEvidence behavior remains unchanged for delimited prose', async () => {
+  const { hasSensitiveDisplayData, hasSensitiveEvidence } = await import('../core/sensitive');
+  const { isFindingDto } = await import('../shared/finding-dto');
+  const benignDelimited = 'License code: included with the plan at $18 per month';
+  expect(hasSensitiveDisplayData(benignDelimited)).toBe(false);
+  expect(hasSensitiveEvidence(benignDelimited)).toBe(false);
+  expect(hasSensitiveEvidence('License code:')).toBe(false);
+  expect(isFindingDto({
+    version: 1,
+    requestId,
+    kind: 'recurring-charge',
+    reason: 'price-cadence',
+    screenedExcerpt: benignDelimited,
+    opaqueFingerprint: '0'.repeat(64),
+    ordinal: 1,
+  })).toBe(true);
+});
