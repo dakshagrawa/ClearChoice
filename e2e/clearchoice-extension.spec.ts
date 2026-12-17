@@ -159,7 +159,10 @@ test('untrusted direct-popup tab retains accessible UI while analysis stays deni
 
     await expect(popup.getByRole('button', { name: 'Analyze' })).toBeVisible();
     await expect(popup.getByRole('button', { name: 'Analyze' })).toBeDisabled();
+    await popup.getByRole('button', { name: 'Settings' }).click();
     await expect(popup.getByRole('button', { name: 'Restore' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'Restore' })).toBeDisabled();
+    await expect(popup.locator('[data-critical-status]')).toContainText('Analysis settings unavailable');
     await expect(popup.locator('[data-analysis-status]')).toHaveText('Analysis settings unavailable; analysis is paused in this popup until settings are confirmed.');
     // Native popup keyboard traversal is exercised in popup-native-accessibility.
     // An extension tab is intentionally not a trusted popup sender.

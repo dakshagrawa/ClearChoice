@@ -6,6 +6,8 @@ import { readFile } from 'node:fs/promises';
 import { PackagedRuntime } from './packaged-runtime';
 import { createHash } from 'node:crypto';
 import { isFindingHistory, type FindingRecord } from '../src/shared/models';
+import { authority, emptyAuthority, siteAuthority } from './consent-authority';
+import { grantSyntheticOrigins, openSettings } from './test-helpers';
 
 async function selectRetention(runtime: PackagedRuntime, popup: Awaited<ReturnType<PackagedRuntime['popup']>>, policy: string) {
   // Open the owning disclosure through its actual summary before interacting.
@@ -132,7 +134,8 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
   const runtime = new PackagedRuntime();
   try {
     const before = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     expect((await runtime.permissions()).permissions.origins).toEqual([runtime.a+'/*']);
     expect((await runtime.permissions()).scripts).toEqual([]);
     for (const url of [`https://127.0.0.2:${new URL(runtime.a).port}/checkout/clean`, 'https://192.0.2.1/checkout/clean', 'https://othernotmapped.test/checkout/clean']) {
@@ -142,8 +145,9 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
     }
     let popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
-    await popup.wait(`document.querySelector('main > [role="status"]').textContent === 'No matching signals found on this page.'`);
+    await popup.wait(`document.querySelector('main > [role="status"]').textContent === 'No matching signals in inspected content. This is not a safety guarantee. 0 saved; 0 page-only (not saved).'`);
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
+    await openSettings(popup);
     await popup.click('[data-action="restore"]');
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
     expect(await runtime.worker.evaluate(async (origin) => chrome.permissions.contains({origins:[origin+'/*']}), runtime.a)).toBe(true);
@@ -153,7 +157,7 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
     await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
     expect((await runtime.permissions()).scripts).toHaveLength(1);
     expect((await runtime.permissions()).scripts[0].matches).toEqual([runtime.a+'/*']);
-    expect((await runtime.storage()).grantState).toEqual({version:1,sites:{[runtime.a]:{enabled:true,generation:1}}});
+    expect(authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, true));
     await popup.close();
     await runtime.page.waitForTimeout(400);
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
@@ -206,11 +210,12 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
     expect((await runtime.storage()).reviewHistory).toHaveLength(1);
     expect(((await runtime.storage()).reviewHistory as {id:string;origin:string}[]).map(({id,origin})=>({id,origin}))).toEqual(history.map(({id,origin})=>({id,origin})));
     popup = await runtime.popup();
+    await openSettings(popup);
     await popup.click('[data-action="site-disable"]');
     await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection disabled and browser site access removed')`);
     expect((await runtime.permissions()).scripts).toEqual([]);
     expect((await runtime.permissions()).permissions.origins).toEqual([]);
-    expect((await runtime.storage()).grantState).toEqual({version:1,sites:{[runtime.a]:{enabled:false,generation:2}}});
+    expect(authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, false));
     expect((await runtime.storage()).subscriptions).toEqual(subscriptions);
     await popup.close();
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(0);
@@ -237,7 +242,7 @@ test('native packaged popup: real manual CRUD, help fallback, focus and Axe, ret
   const runtime = new PackagedRuntime();
   try {
     const before = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
     let popup = await runtime.popup();
     await popup.click('[data-subscription-action="add"]');
     for(const [name,value] of Object.entries({merchant:'Netflix',amount:'12.00',currency:'USD',cadence:'monthly'})) await popup.fill(name,value);
@@ -289,7 +294,7 @@ test('no-host native openPopup Analyze honestly denies without activeTab (NOT hu
     await runtime.start({ pregrant: false });
     expect((await runtime.permissions()).permissions.origins).toEqual([]);
     expect((await runtime.permissions()).scripts).toEqual([]);
-    expect((await runtime.storage()).grantState ?? {version:1,sites:{}}).toEqual({version:1,sites:{}});
+    expect((await runtime.storage()).grantState ?? emptyAuthority()).toEqual(emptyAuthority());
     await runtime.page.goto(runtime.a+'/checkout/recurring');
     const popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
@@ -301,7 +306,7 @@ test('no-host native openPopup Analyze honestly denies without activeTab (NOT hu
     expect(await badge(runtime)).toBe('');
     expect((await runtime.permissions()).permissions.origins).toEqual([]);
     expect((await runtime.permissions()).scripts).toEqual([]);
-    expect((await runtime.storage()).grantState ?? {version:1,sites:{}}).toEqual({version:1,sites:{}});
+    expect((await runtime.storage()).grantState ?? emptyAuthority()).toEqual(emptyAuthority());
     expect((await runtime.storage()).subscriptions ?? []).toEqual([]);
     await popup.close();
     expect(await runtime.inventory()).toEqual(before);
@@ -315,8 +320,10 @@ test('pre-granted packaged pruning of synthetic aged production finding preserve
   const runtime = new PackagedRuntime();
   try {
     const before = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     let popup = await runtime.popup();
+    await openSettings(popup);
     await popup.click('[data-action="site-enable"]');
     await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
     await popup.close();
@@ -382,8 +389,10 @@ test('pre-granted packaged synthetic 500-record capacity rejects real distinct o
   const runtime = new PackagedRuntime();
   try {
     const before = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     let popup = await runtime.popup();
+    await openSettings(popup);
     await popup.click('[data-action="site-enable"]');
     await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
     await popup.close();
@@ -487,8 +496,10 @@ test('pre-granted identical findings stay distinct; actual unsupported Analyze i
   const runtime = new PackagedRuntime();
   try {
     const before = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     let popup = await runtime.popup();
+    await openSettings(popup);
     await popup.click('[data-action="site-enable"]');
     await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
     await popup.close();

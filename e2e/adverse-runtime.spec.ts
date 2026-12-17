@@ -4,6 +4,7 @@ import { expect, test, type CDPSession } from 'playwright/test';
 import { readFile } from 'node:fs/promises';
 import { PackagedRuntime } from './packaged-runtime';
 import { siteAuthority } from './consent-authority';
+import { grantSyntheticOrigins, openSettings } from './test-helpers';
 
 // Only debugger scheduling and read-only lexical observations. No Chrome API,
 // authorization, message, response, application registry or receipt replacements.
@@ -68,6 +69,7 @@ async function badge(runtime: PackagedRuntime) {
 }
 async function enable(runtime: PackagedRuntime) {
   const popup = await runtime.popup();
+  await openSettings(popup);
   await popup.click('[data-action="site-enable"]');
   await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
   return popup;
@@ -84,7 +86,8 @@ test('packaged in-flight real challenge is vetoed by native-popup revoke before 
   const runtime = new PackagedRuntime();
   try {
     const inventory = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     const popup = await enable(runtime);
     const enabled = await runtime.storage();
     const probe = await contentProbe(runtime);
@@ -139,7 +142,8 @@ test('packaged real Chrome storage quota rejects atomic finding/receipt write an
   const runtime = new PackagedRuntime();
   try {
     const inventory = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     const popup = await enable(runtime);
     await popup.close();
     await runtime.page.waitForTimeout(200);

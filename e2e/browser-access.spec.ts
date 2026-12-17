@@ -5,6 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PackagedRuntime } from './packaged-runtime';
 import { authority, emptyAuthority, siteAuthority } from './consent-authority';
+import { openSettings } from './test-helpers';
 
 test('synthetic broad browser capability stays separate from exact-site approval across popup reopen and revoke', async () => {
   test.setTimeout(90000);
@@ -43,6 +44,7 @@ test('synthetic broad browser capability stays separate from exact-site approval
     const reopened = await runtime.popup();
     await reopened.wait(`document.querySelector('[data-browser-access-status]').textContent.includes('is available')`);
     expect(await runtime.storage()).toEqual(before);
+    await openSettings(reopened);
     await reopened.click('[data-action="site-enable"]');
     await reopened.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
     expect(authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, true));
@@ -65,6 +67,7 @@ test('synthetic broad browser capability stays separate from exact-site approval
     await runtime.page.goto(runtime.a + '/checkout/recurring');
     await expect(runtime.page.locator('[data-clearchoice-panel] article').first()).toBeVisible();
     const off = await runtime.popup();
+    await openSettings(off);
     await off.click('[data-action="site-disable"]');
     await off.wait(`document.querySelector('[data-site-status]').textContent.includes('browser site access remains')`);
     expect(authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, false));

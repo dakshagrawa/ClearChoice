@@ -8,6 +8,8 @@ import { PackagedRuntime } from './packaged-runtime';
 import { isFindingHistory, isSubscriptionCollection, MAX_REVIEW_HISTORY, type FindingRecord, type Subscription } from '../src/shared/models';
 import { LOCAL_STATE_VERSION, type LocalState } from '../src/shared/storage';
 import { semanticFingerprint } from '../src/shared/semantic-fingerprint';
+import { authority, emptyAuthority, siteAuthority } from './consent-authority';
+import { grantSyntheticOrigins, openSettings } from './test-helpers';
 
 // TEST-ONLY STORAGE FIXTURES: not organically collected history, elapsed-time,
 // quota failure, in-flight revocation, human toolbar or permission-consent QA.
@@ -28,7 +30,7 @@ async function seedAndRestart(runtime: PackagedRuntime, reviewHistory: FindingRe
   const state: LocalState = { version: LOCAL_STATE_VERSION, dismissed: false,
     reviewHistory, subscriptions, retentionPolicy: 'never' };
   const baseline = await runtime.storage();
-  expect(baseline.grantState ?? { version: 1, sites: {} }).toEqual({ version: 1, sites: {} });
+  expect(baseline.grantState ?? emptyAuthority()).toEqual(emptyAuthority());
   const fixture = { ...state, receipts: [] };
   await runtime.worker.evaluate(async value => { await chrome.storage.local.set(value); }, fixture);
   const seeded = await runtime.storage();
@@ -71,7 +73,7 @@ test('TEST-ONLY STORAGE FIXTURE: Never and 90 retain aged records; 7 expires old
   const runtime = new PackagedRuntime();
   try {
     const inventory = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
     const old = await finding(runtime.a, 'aged', 40);
     const fresh = await finding(runtime.a, 'fresh', 1);
     const subscriptions: Subscription[] = [{ id: 's_fixture_confirmed', merchant: 'Local mock membership',
@@ -208,7 +210,8 @@ test('TEST-ONLY STORAGE FIXTURE: 500-record boundary rejects a real new mock sca
   const runtime = new PackagedRuntime();
   try {
     const inventory = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     const history = await Promise.all(Array.from({ length: MAX_REVIEW_HISTORY }, (_, index) => finding(runtime.a, `fixture ${index + 1}`, 1)));
     expect(history).toHaveLength(500);
     expect(new Set(history.map(record => record.opaqueFingerprint)).size).toBe(500);
@@ -222,12 +225,13 @@ test('TEST-ONLY STORAGE FIXTURE: 500-record boundary rejects a real new mock sca
     await popup.wait(`document.querySelectorAll('[data-review-id]').length === 100 && document.body.textContent.includes('500 observations need review.') && document.body.textContent.includes('of 500 retained observations')`);
     expect(await runtime.storage()).toEqual(seeded);
     expect((await runtime.permissions()).scripts).toEqual([]);
+    await openSettings(popup);
     await popup.click('[data-action="site-enable"]');
     await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
     await popup.close();
     expect((await runtime.permissions()).scripts).toHaveLength(1);
     const enabled = await runtime.storage();
-    expect(enabled.grantState).toEqual({ version: 1, sites: { [runtime.a]: { enabled: true, generation: 1 } } });
+    expect(authority(enabled)).toEqual(siteAuthority(runtime.a, true));
     expect(enabled.reviewHistory).toEqual(history);
     expect(enabled.receipts).toEqual([]);
     const observation = await observeCapacityReply(runtime);

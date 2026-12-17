@@ -6,20 +6,21 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PackagedRuntime } from './packaged-runtime';
 import { authority, siteAuthority } from './consent-authority';
+import { openSettings } from './test-helpers';
 
 test('ordinary HTTP auto analysis requires exact-origin app approval despite browser capability', async () => {
   test.setTimeout(90000);
   const runtime = new PackagedRuntime();
   const servers: Server[] = [];
   try {
-    await runtime.start();
+    await runtime.start({ pregrant: false });
     const origins: string[] = [];
     for (let index = 0; index < 2; index++) {
       const server = createServer((request, response) => {
         const route = request.url;
         const known = route === '/checkout/clean' || route === '/checkout/recurring';
         response.writeHead(known ? 200 : 404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        response.end(known ? `<!doctype html><html lang="en"><head><title>${runtime.title}</title></head><body><main><h1>Checkout</h1><aside>Order total: $15.00</aside>${route === '/checkout/recurring' ? '<p>Your subscription renews automatically at $12.00 per month until canceled.</p>' : '<p>One-time purchase. No recurring charges.</p>'}</main></body></html>` : '');
+        response.end(known ? `<!doctype html><html lang="en"><head><title>${runtime.title}</title></head><body><main><h1>Checkout</h1><aside>Order total: $15.00</aside>${route === '/checkout/recurring' ? '<p>Your subscription renews automatically at $12.00 per month until canceled.</p>' : '<p>One-time purchase. No recurring charges.</p>'}<button type="button">Place order</button></main></body></html>` : '');
       });
       servers.push(server);
       await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
@@ -53,6 +54,7 @@ test('ordinary HTTP auto analysis requires exact-origin app approval despite bro
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
 
     const popup = await runtime.popup();
+    await openSettings(popup);
     await popup.click('[data-action="site-enable"]');
     await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
     expect(authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, true));
@@ -74,6 +76,7 @@ test('ordinary HTTP auto analysis requires exact-origin app approval despite bro
     await runtime.page.reload();
     await expect(runtime.page.locator('[data-clearchoice-panel] article').first()).toBeVisible();
     const disable = await runtime.popup();
+    await openSettings(disable);
     await disable.click('[data-action="site-disable"]');
     await expect.poll(async () => authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, false));
     expect((await runtime.permissions()).scripts).toEqual([]);

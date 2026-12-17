@@ -13,16 +13,28 @@ async function installMinimalContentBridge(page: Page): Promise<void> {
     Object.assign(window, {
       chrome: {
         runtime: {
+          id: 'payload-a11y-ext',
           onMessage: {
             addListener(listener: (message: unknown, sender: unknown, sendResponse: (response: unknown) => void) => boolean | undefined) {
               window.__clearchoiceContentListener = listener;
             },
           },
-          async sendMessage(message: { type: string; batch?: { findings: unknown[] } }) {
-            if (message.type === 'CLEARCHOICE_SUBMIT') return { ok: true, findingCount: message.batch?.findings.length ?? 0 };
+          async sendMessage(message: { type: string; batch?: { requestId?: string; findings: unknown[] } }) {
+            if (message.type === 'CLEARCHOICE_AUTO_STATUS') return { ok: false, error: 'request-failed' };
+            if (message.type === 'CLEARCHOICE_SUBMIT') {
+              const count = message.batch?.findings.length ?? 0;
+              return {
+                ok: true,
+                version: 3,
+                requestId: message.batch?.requestId,
+                findingCount: count,
+                savedCount: count,
+                pageOnlyIndices: [],
+              };
+            }
             if (message.type === 'CLEARCHOICE_DISMISSED_GET') return { ok: true, dismissed };
             if (message.type === 'CLEARCHOICE_DISMISSED_SET') { dismissed = true; return { ok: true }; }
-            throw new Error('Unexpected payload-only bridge message');
+            throw new Error('Unexpected payload-only bridge message: ' + message.type);
           },
         },
       },
@@ -34,8 +46,20 @@ async function analyze(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const listener = window.__clearchoiceContentListener;
     if (!listener) throw new Error('Content payload did not register its message listener.');
+    // Malformed bare v1 request missing requestId/nonce must be rejected synchronously.
+    const invalidKeptOpen = listener({ type: 'CLEARCHOICE_ANALYZE' }, { id: 'payload-a11y-ext' }, () => {});
+    if (invalidKeptOpen === true) {
+      throw new Error('Content payload unexpectedly kept response channel open for invalid request.');
+    }
+    if (document.querySelector('aside[data-clearchoice-panel]')) {
+      throw new Error('Invalid analyze request mounted a panel.');
+    }
     const response = await new Promise<unknown>((resolveResponse) => {
-      const keepChannelOpen = listener({ type: 'CLEARCHOICE_ANALYZE' }, {}, resolveResponse);
+      const keepChannelOpen = listener(
+        { type: 'CLEARCHOICE_ANALYZE', version: 2, requestId: 'payload-a11y-1', nonce: 'payload-a11y-nonce' },
+        { id: 'payload-a11y-ext' },
+        resolveResponse,
+      );
       if (keepChannelOpen !== true) throw new Error('Content payload did not keep its asynchronous response channel open.');
     });
     if (typeof response !== 'object' || response === null || !('ok' in response) || response.ok !== true) {

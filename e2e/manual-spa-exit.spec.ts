@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PackagedRuntime } from './packaged-runtime';
 import { mockCheckoutHtml } from '../scripts/manual-qa-fixtures.mjs';
+import { grantSyntheticOrigins, openSettings } from './test-helpers';
 
 // Exact human fixture; synthetic pregrant, NOT consent/QA attestation.
 // Set CLEARCHOICE_SPA_ARCHIVE to reproduce against extracted candidate ZIP bytes.
@@ -17,7 +18,8 @@ for (const manualReplacement of [false, true]) test(`built exact human identical
       execFileSync('unzip', ['-q', process.env.CLEARCHOICE_SPA_ARCHIVE, '-d', extracted]);
       runtime.extension = extracted;
     }
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     runtime.title = 'Mock checkout';
     // The JS fixture handles the exact 'identical' sentinel, but its default
     // false parameter infers boolean under allowJs. Preserve both runtime inputs.
@@ -26,6 +28,7 @@ for (const manualReplacement of [false, true]) test(`built exact human identical
     const popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
     await popup.wait(`document.querySelector('main > [role="status"]').textContent.includes('1')`);
+    await openSettings(popup);
     await popup.click('[data-action="site-enable"]');
     await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
     await popup.close();

@@ -2,6 +2,7 @@ import { expect, test } from 'playwright/test';
 import { PackagedRuntime } from './packaged-runtime';
 import { mockCheckoutHtml } from '../scripts/manual-qa-fixtures.mjs';
 import { captureIntegrityBaseline, integrityPassed, waitForPanel } from '../scripts/manual-active-tab-qa.mjs';
+import { grantSyntheticOrigins, openSettings } from './test-helpers';
 
 // Synthetic, isolated exact-candidate regression; never human consent/attestation.
 test('site A automatic positive integrity across native popup closure (NOT human consent QA)', async () => {
@@ -10,7 +11,8 @@ test('site A automatic positive integrity across native popup closure (NOT human
   runtime.extension = process.env.CLEARCHOICE_PROBE_EXTENSION ?? runtime.extension;
   runtime.viewport = null;
   try {
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     runtime.title = 'Mock checkout';
     await runtime.context.route(runtime.a + '/checkout/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: mockCheckoutHtml(new URL(route.request().url()).pathname === '/checkout/dynamic-beta') }));
     await runtime.page.goto(runtime.a + '/checkout/clean');
@@ -21,7 +23,7 @@ test('site A automatic positive integrity across native popup closure (NOT human
     // Replay the preceding manual fixture stages with synthetic native input.
     let prior = await runtime.popup();
     await prior.click('[data-action="analyze"]');
-    await prior.wait(`document.querySelector('main > [role="status"]').textContent === 'No matching signals in inspected content. This is not a safety guarantee.'`);
+    await prior.wait(`document.querySelector('main > [role="status"]').textContent === 'No matching signals in inspected content. This is not a safety guarantee. 0 saved; 0 page-only (not saved).'`);
     await prior.close();
     runtime.page = await runtime.context.newPage();
     await runtime.page.goto(runtime.a + '/checkout/dynamic-beta#checkout');
@@ -36,6 +38,7 @@ test('site A automatic positive integrity across native popup closure (NOT human
     };
     const restore = async () => {
       prior = await runtime.popup();
+      await openSettings(prior);
       await prior.click('[data-action="restore"]');
       await expect.poll(async () => (await runtime.storage()).dismissed).toBe(false);
       await prior.close();
@@ -57,6 +60,7 @@ test('site A automatic positive integrity across native popup closure (NOT human
     await runtime.page.goto(runtime.a + '/checkout/clean');
     await captureIntegrityBaseline(runtime.page);
     const popup = await runtime.popup();
+    await openSettings(popup);
     await popup.click('[data-action="site-enable"]');
     await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled')`);
     await popup.close();

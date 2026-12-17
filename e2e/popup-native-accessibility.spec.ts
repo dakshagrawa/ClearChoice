@@ -2,6 +2,7 @@ import { expect, test } from 'playwright/test';
 import { readFile } from 'node:fs/promises';
 import { Buffer } from 'node:buffer';
 import { PackagedRuntime } from './packaged-runtime';
+import { grantSyntheticOrigins, openSettings } from './test-helpers';
 
 type Popup = Awaited<ReturnType<PackagedRuntime['popup']>>;
 
@@ -318,13 +319,15 @@ for (const theme of ['light', 'dark'] as const) {
     const runtime = new PackagedRuntime();
     const before = await runtime.inventory();
     try {
-      await runtime.start();
+      await runtime.start({ pregrant: false });
+      await grantSyntheticOrigins(runtime, [runtime.a]);
       let popup = await runtime.popup();
       await popup.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
       await popup.wait(`document.querySelector('[data-review-status]').textContent === 'No retained observations.'`);
       expect(await popup.evaluate(`document.querySelector('nav[aria-label="Review history pages"]').hidden`), 'Empty history hides pagination').toBe(true);
       expect(await popup.evaluate(`document.querySelector('nav[aria-label="Review history pages"]').getBoundingClientRect().height`)).toBe(0);
       expect(await popup.evaluate(`document.querySelector('[data-action="review-refresh"]').disabled`)).toBe(false);
+      await openSettings(popup);
       await popup.click('[data-action="site-enable"]');
       await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
       await popup.close();
@@ -348,6 +351,7 @@ for (const theme of ['light', 'dark'] as const) {
       // Reserved mock origins are deliberately not provider sites. Exercise the
       // genuine no-link help fallback without forging a provider or opening one.
       expect(await popup.evaluate(`document.querySelectorAll('[data-subscription-list] a').length`)).toBe(0);
+      await openSettings(popup);
       await keyboardDisclosure(popup, theme);
       const reviewHelpPayload = await capturePayloadLayout(popup);
       await audit(popup, theme, 'review-help');

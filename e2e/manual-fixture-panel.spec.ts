@@ -3,13 +3,15 @@ import { writeFile } from 'node:fs/promises';
 import { PackagedRuntime } from './packaged-runtime';
 import { mockCheckoutHtml } from '../scripts/manual-qa-fixtures.mjs';
 import { observeMockPanelGeometry, reviewBrowserLaunchOptions, waitForPanel } from '../scripts/manual-active-tab-qa.mjs';
+import { grantSyntheticOrigins, openSettings } from './test-helpers';
 
 // Isolated, pre-granted reserved mock regression ONLY. Never human consent QA.
 test('actual manual dynamic fixture: native built Analyze renders reachable Dismiss (NOT human consent QA)', async () => {
   test.setTimeout(90_000);
   const runtime = new PackagedRuntime();
   try {
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     runtime.title = 'Mock checkout';
     await runtime.context.route(runtime.a + '/checkout/**', async route => {
       const dynamic = new URL(route.request().url()).pathname === '/checkout/dynamic-beta';
@@ -18,7 +20,7 @@ test('actual manual dynamic fixture: native built Analyze renders reachable Dism
     await runtime.page.goto(runtime.a + '/checkout/clean');
     let popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
-    await popup.wait(`document.querySelector('main > [role="status"]').textContent === 'No matching signals in inspected content. This is not a safety guarantee.'`);
+    await popup.wait(`document.querySelector('main > [role="status"]').textContent === 'No matching signals in inspected content. This is not a safety guarantee. 0 saved; 0 page-only (not saved).'`);
     await popup.close();
     runtime.page = await runtime.context.newPage();
     await runtime.page.goto(runtime.a + '/checkout/dynamic-beta#checkout');
@@ -50,6 +52,7 @@ test('actual manual dynamic fixture: native built Analyze renders reachable Dism
         await waitForPanel(runtime.page, 'detached', { timeoutMs: 5000, report: () => {} });
         await expect.poll(async () => (await runtime.storage()).dismissed).toBe(true);
         popup = await runtime.popup();
+        await openSettings(popup);
         await popup.click('[data-action="restore"]');
         await expect.poll(async () => (await runtime.storage()).dismissed).toBe(false);
         await popup.click('[data-action="analyze"]');
@@ -67,6 +70,7 @@ test('actual manual dynamic fixture: native built Analyze renders reachable Dism
         return chrome.action.getBadgeText({ tabId: tab.id });
       })).toBe('1');
       popup = await runtime.popup();
+      await openSettings(popup);
       await popup.click('[data-action="restore"]');
       await expect.poll(async () => (await runtime.storage()).dismissed).toBe(false);
       await popup.close();
@@ -79,7 +83,8 @@ test('physical split-window: built native Analyze keeps Dismiss inside the human
   const runtime = new PackagedRuntime();
   runtime.viewport = reviewBrowserLaunchOptions(runtime.extension).viewport;
   try {
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     runtime.title = 'Mock checkout';
     await runtime.context.route(runtime.a + '/checkout/dynamic-beta', route => route.fulfill({ status: 200, contentType: 'text/html', body: mockCheckoutHtml(true) }));
     await runtime.page.goto(runtime.a + '/checkout/dynamic-beta#checkout');
@@ -110,6 +115,7 @@ test('physical split-window: built native Analyze keeps Dismiss inside the human
     await waitForPanel(runtime.page, 'detached', { timeoutMs: 5000, report: () => {} });
     await expect.poll(async () => (await runtime.storage()).dismissed).toBe(true);
     const restore = await runtime.popup();
+    await openSettings(restore);
     await restore.click('[data-action="restore"]');
     await restore.wait(`document.querySelector('[data-analysis-status]').textContent === 'Dismissal is cleared. Analyze again to show findings.'`);
     await expect.poll(async () => (await runtime.storage()).dismissed).toBe(false);
