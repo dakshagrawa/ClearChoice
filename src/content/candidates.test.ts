@@ -2,8 +2,8 @@ import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { makeFinding } from '../core/dedupe';
-import { recordSources, findingSources } from '../core/source-provenance';
-import { detectPreselectedAddons, detectRecurringCharges } from '../core/detector';
+import { findingSourceElements, recordSources, findingSources } from '../core/source-provenance';
+import { detectCheckoutScan, detectPreselectedAddons, detectRecurringCharges } from '../core/detector';
 import { isFindingsBatchRequest } from '../shared/messages';
 import { buildFindingBatch, buildFindingBatchWithSources, buildLiveFindingBatchWithSources, createScanRequestId } from './candidates';
 
@@ -307,6 +307,104 @@ it('T04 #757: legacy hasSensitiveDisplayData and hasSensitiveEvidence behavior r
     kind: 'recurring-charge',
     reason: 'price-cadence',
     screenedExcerpt: benignDelimited,
+    opaqueFingerprint: '0'.repeat(64),
+    ordinal: 1,
+  })).toBe(true);
+});
+
+// #533 bounded mitigation: structurally opaque unlabeled tokens are withheld in
+// complete-source screening without relying on explicit labels or corpus overfitting.
+it.each([
+  ['segmented code', 'Q4M8-V9P2-K7R1'],
+  ['three-part uppercase code', 'XREF-FAKE-ALPHA'],
+  ['mixed-case digit token', 'K9mP4xR7vQ2nT8wL'],
+  ['UUID', '550e8400-e29b-41d4-a716-44665544a0b0'],
+  ['underscore API key', 'sk_test_9a8b7c6d5e4f3g2h'],
+  ['hex string', 'a3f9c281b4e709d2c5a1'],
+  ['two-segment 6-digit reference', 'CUST-918273'],
+  ['uppercase+digit code', 'USR849201'],
+  ['9-digit numeric identifier', '987654321'],
+  ['SSN-shaped identifier', '123-45-6789'],
+  ['padded base64 token', 'dG9rZW5fMTIzNDU2Nzg='],
+])('T04 #533 withholds unlabeled opaque %s across slash and prose cadences', async (_label, token) => {
+  for (const cadence of ['$24.00/month', '$24.00 every month']) {
+    document.body.innerHTML = `<main><h1>Checkout</h1><p>Order summary</p><p>Total $24.00</p><p>Your subscription renews for ${cadence}. ${token}</p><button>Place order</button></main>`;
+    const findings = detectRecurringCharges(document.body);
+    expect(findings).toHaveLength(1);
+    const v2 = await buildFindingBatchWithSources(findings, requestId);
+    const v3 = await buildLiveFindingBatchWithSources(findings, requestId);
+    expect([v2.batch.findings.length, v2.eligibleFindings.length, v3.batch.findings.length, v3.eligibleFindings.length]).toEqual([0, 0, 0, 0]);
+    expect(JSON.stringify([v2.batch, v3.batch])).not.toContain(token);
+  }
+});
+
+it.each([
+  ['split segmented code', 'Q4M8-<span>V9P2</span>-K7R1', 'Q4M8-V9P2-K7R1'],
+  ['split mixed-case token', 'K9mP<span>4xR7</span>vQ2n', 'K9mP4xR7vQ2n'],
+])('T04 #533 withholds unlabeled opaque token split across inline spans: %s', async (_label, markup, plainToken) => {
+  document.body.innerHTML = `<main><h1>Checkout</h1><p>Order summary</p><p>Total $24.00</p><p>Your subscription renews for $24.00 every month. ${markup}</p><button>Place order</button></main>`;
+  const findings = detectRecurringCharges(document.body);
+  expect(findings).toHaveLength(1);
+  const v2 = await buildFindingBatchWithSources(findings, requestId);
+  const v3 = await buildLiveFindingBatchWithSources(findings, requestId);
+  expect([v2.batch.findings.length, v3.batch.findings.length]).toEqual([0, 0]);
+  expect(JSON.stringify([v2.batch, v3.batch])).not.toContain(plainToken.slice(0, 4));
+});
+
+it('T04 #533 withholds unlabeled opaque tokens in single and multi-source add-ons and beyond excerpt cutoff', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  document.body.innerHTML = `
+    <main>
+      <label><input type="checkbox" checked> Protection $5 per month K9mP4xR7vQ2nT8wL</label>
+      <div><input type="checkbox" checked aria-labelledby="n1" aria-describedby="p1"><span id="n1">K9mP4xR7vQ2nT8wL</span><span id="p1">$9 per month</span></div>
+    </main>`;
+  const { findings: scanFindings, withheld } = detectCheckoutScan(document.body);
+  const nonWithheld = scanFindings.filter(f => !findingSourceElements(f)?.some(el => withheld.has(el)));
+  const addonV2 = await buildFindingBatchWithSources(nonWithheld, requestId);
+  const addonV3 = await buildLiveFindingBatchWithSources(nonWithheld, requestId);
+  expect([addonV2.batch.findings.length, addonV3.batch.findings.length]).toEqual([0, 0]);
+
+  const tailFinding = recordSources(makeFinding(
+    'recurring-charge', 'price-cadence', 'notice', 'Possible recurring charge',
+    'Check before continuing', 'Plan costs $12 per month.', 'section',
+  ), [`Plan costs $12 per month. ${'ordinary words '.repeat(20)}K9mP4xR7vQ2nT8wL`]);
+  expect((await buildFindingBatchWithSources([tailFinding], requestId)).batch.findings).toHaveLength(0);
+  expect((await buildLiveFindingBatchWithSources([tailFinding], requestId)).batch.findings).toHaveLength(0);
+});
+
+it.each([
+  ['Annual-Plan-Blue', 'Your subscription renews for $24.00 every month. Annual-Plan-Blue', 1, 1],
+  ['Annual-Plan-Blue slash', 'A $24.00/month plan renews until cancelled. Annual-Plan-Blue', 0, 1],
+  ['MONTH-TO-MONTH', 'Auto-renewing 30-day trial, then $14.99 per month. MONTH-TO-MONTH.', 1, 1],
+  ['256GB plan', 'ClearChoice VIP Pro 256GB plan costs $19.99 per month.', 1, 1],
+  ['iPhone15Pro date', 'iPhone15Pro care plan renews at $9.99 per month starting 2026-09-28.', 1, 1],
+  ['Order2026A date', 'Next billing 2026-10-01 for $12 per month. Order2026A Wi-Fi included.', 1, 1],
+  ['Save20Now USB-C 1080P', 'Save20Now — $15 per month with USB-C adapter and 1080P streaming.', 1, 1],
+  ['documented residual lowercase', 'Your subscription renews for $24.00 every month. violet-maple', 1, 1],
+])('T04 #533 admits benign control (%s)', async (_label, fragment, v2Count, v3Count) => {
+  document.body.innerHTML = `<main><h1>Checkout</h1><p>Order summary</p><p>Total $24.00</p><p>${fragment}</p><button>Place order</button></main>`;
+  const findings = detectRecurringCharges(document.body);
+  expect(findings).toHaveLength(1);
+  expect((await buildFindingBatchWithSources(findings, requestId)).batch.findings).toHaveLength(v2Count);
+  expect((await buildLiveFindingBatchWithSources(findings, requestId)).batch.findings).toHaveLength(v3Count);
+});
+
+it('T04 #533 keeps raw SKU detector compatibility and legacy DTO decoding unchanged', async () => {
+  const { hasSensitiveDisplayData, hasSensitiveEvidence } = await import('../core/sensitive');
+  const { isFindingDto } = await import('../shared/finding-dto');
+  const rawSku = detectRecurringCharges(Object.assign(document.createElement('div'), {
+    innerHTML: '<section>Membership renews automatically every month for $5. SKU-xxxx 4242</section>',
+  }));
+  expect(rawSku).toHaveLength(1);
+  expect(hasSensitiveDisplayData('K9mP4xR7vQ2nT8wL')).toBe(false);
+  expect(hasSensitiveEvidence('K9mP4xR7vQ2nT8wL')).toBe(false);
+  expect(hasSensitiveDisplayData('Annual-Plan-Blue')).toBe(false);
+  expect(isFindingDto({
+    version: 1,
+    requestId,
+    kind: 'recurring-charge',
+    reason: 'price-cadence',
+    screenedExcerpt: 'Membership $18 per month. K9mP4xR7vQ2nT8wL',
     opaqueFingerprint: '0'.repeat(64),
     ordinal: 1,
   })).toBe(true);

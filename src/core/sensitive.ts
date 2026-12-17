@@ -60,8 +60,59 @@ export function hasSensitiveEvidence(text: string): boolean {
   return hasSensitiveDisplayData(text) || hasLabeledPrivateValue(text);
 }
 
+function isOpaqueToken(tok: string): boolean {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tok)) return true;
+  if (/^\d{3}-\d{2}-\d{4}$/.test(tok)) return true;
+  if (/^\d{8,}$/.test(tok)) return true;
+  if (/^[0-9a-f]{12,}$/i.test(tok) && /[a-f]/i.test(tok) && /\d/.test(tok)) return true;
+  if (/^[A-Za-z0-9+/_-]{16,}={1,2}$/.test(tok) && /[A-Za-z]/.test(tok)
+    && (/\d/.test(tok) || /[+/_-]/.test(tok) || (/[A-Z]/.test(tok) && /[a-z]/.test(tok)))) return true;
+  if (/^[A-Za-z0-9]+_[A-Za-z0-9_]+$/.test(tok)
+    && ((tok.length >= 10 && /\d/.test(tok)) || tok.length >= 16)) return true;
+  if (/^[A-Z0-9]{3,}(?:-[A-Z0-9]{3,}){2,}$/.test(tok)) return true;
+  if (/^[A-Z0-9]{2,}(?:-[A-Z0-9]{2,}){2,}$/.test(tok) && /\d/.test(tok)) return true;
+  if (/^[A-Z0-9]{2,}-[A-Z0-9]{2,}$/.test(tok) && /[A-Z]/.test(tok)
+    && (tok.match(/\d/g)?.length ?? 0) >= 4) return true;
+  if (/^[A-Z0-9]{8,}$/.test(tok)
+    && (tok.match(/[A-Z]/g)?.length ?? 0) >= 2 && (tok.match(/\d/g)?.length ?? 0) >= 3) return true;
+  if (/^[A-Za-z0-9]{8,}$/.test(tok) && /[A-Z]/.test(tok) && /[a-z]/.test(tok) && /\d/.test(tok)
+    && ((tok.match(/\d+/g)?.length ?? 0) >= 2 || tok.length >= 16)) return true;
+  if (/^[A-Za-z0-9]{20,}$/.test(tok)) {
+    if (/\d/.test(tok) && /[A-Za-z]/.test(tok)) return true;
+    let caseTransitions = 0;
+    for (let i = 1; i < tok.length; i++) {
+      const prev = tok[i - 1], cur = tok[i];
+      if ((/[A-Z]/.test(prev) && /[a-z]/.test(cur)) || (/[a-z]/.test(prev) && /[A-Z]/.test(cur))) caseTransitions++;
+    }
+    if (caseTransitions >= 8) return true;
+  }
+  return false;
+}
+
+const WRAP_PUNCT = /^[()[\]{}<>"'“”‘’,.;:!?]+|[()[\]{}<>"'“”‘’,.;:!?]+$/g;
+const CURRENCY_TOKEN = /^[$€£]\d+(?:[.,]\d+)?(?:\/(?:mo|month|week|year))?$/i;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Structural screen for unlabeled opaque identifiers in complete raw sources. */
+function hasOpaqueUnlabeledToken(text: string): boolean {
+  for (const raw of text.split(/\s+/)) {
+    const cleaned = raw.replace(WRAP_PUNCT, '');
+    if (!cleaned || CURRENCY_TOKEN.test(cleaned) || ISO_DATE.test(cleaned)) continue;
+    const parts = cleaned.split(/[:=#]/);
+    const candidates = parts.length > 1 ? [cleaned, ...parts] : [cleaned];
+    for (const part of candidates) {
+      const tok = part.replace(WRAP_PUNCT, '');
+      if (!tok || CURRENCY_TOKEN.test(tok) || ISO_DATE.test(tok)) continue;
+      if (isOpaqueToken(tok)) return true;
+    }
+  }
+  return false;
+}
+
 /** Screen authoritative raw sources before either DTO builder, including prose after any explicit private label. */
 export function hasSensitiveSourceEvidence(text: string, hasOtherSources = false): boolean {
   // Do not combine recorded sources. A dangling explicit label makes the association uncertain.
-  return hasSensitiveDisplayData(text) || hasLabeledPrivateValue(text, true, hasOtherSources);
+  return hasSensitiveDisplayData(text)
+    || hasLabeledPrivateValue(text, true, hasOtherSources)
+    || hasOpaqueUnlabeledToken(text);
 }
