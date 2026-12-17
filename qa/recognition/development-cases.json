@@ -1,0 +1,886 @@
+[
+  {
+    "id": "standard-01",
+    "label": "positive",
+    "partition": "development",
+    "family": "standard",
+    "rationale": "Complete order with an order summary and payment action",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Checkout</h1><section><h2>Order summary</h2><p>Subtotal $20</p><p>Plan renews automatically every month for $8.</p><button>Place order</button></section></main>"
+  },
+  {
+    "id": "standard-02",
+    "label": "positive",
+    "partition": "development",
+    "family": "standard",
+    "rationale": "Complete order with an order summary and payment action",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Checkout</h1><section><h2>Order summary</h2><p>Subtotal $20</p><p>Service $8/month</p><button>Place order</button></section></main>"
+  },
+  {
+    "id": "standard-03",
+    "label": "positive",
+    "partition": "development",
+    "family": "standard",
+    "rationale": "Complete order with an order summary and payment action",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Checkout</h1><section><h2>Order summary</h2><p>Subtotal $20</p><p>Service $8/mo</p><button>Place order</button></section></main>"
+  },
+  {
+    "id": "standard-04",
+    "label": "positive",
+    "partition": "development",
+    "family": "standard",
+    "rationale": "Complete order with an order summary and payment action",
+    "expectedEvidence": [
+      "preselected-addon"
+    ],
+    "markup": "<main><h1>Checkout</h1><section><h2>Order summary</h2><p>Subtotal $20</p><label><input type=\"checkbox\" checked>Protection $6</label><button>Place order</button></section></main>"
+  },
+  {
+    "id": "standard-05",
+    "label": "positive",
+    "partition": "development",
+    "family": "standard",
+    "rationale": "Complete order with an order summary and payment action",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Checkout</h1><section><h2>Order summary</h2><p>Subtotal $20</p><label><input type=\"checkbox\">Protection $6</label><button>Place order</button></section></main>"
+  },
+  {
+    "id": "standard-06",
+    "label": "positive",
+    "partition": "development",
+    "family": "standard",
+    "rationale": "Complete order with an order summary and payment action",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Checkout</h1><section><h2>Order summary</h2><p>Subtotal $20</p><label><input type=\"checkbox\" checked>Protection $0</label><button>Place order</button></section></main>"
+  },
+  {
+    "id": "standard-07",
+    "label": "positive",
+    "partition": "development",
+    "family": "standard",
+    "rationale": "Complete order with an order summary and payment action",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Checkout</h1><section><h2>Order summary</h2><p>Subtotal $20</p><p>Trial ends, then billed every month for $8.</p><button>Place order</button></section></main>"
+  },
+  {
+    "id": "standard-08",
+    "label": "positive",
+    "partition": "development",
+    "family": "standard",
+    "rationale": "Complete order with an order summary and payment action",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Checkout</h1><section><h2>Order summary</h2><p>Subtotal $20</p><p>No recurring charges; one-time purchase.</p><button>Place order</button></section></main>"
+  },
+  {
+    "id": "alternative-action-02",
+    "label": "positive",
+    "partition": "development",
+    "family": "alternative-action",
+    "rationale": "Purchase flow has a clear final transaction action",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Review purchase</h1><p>Items $20; shipping $4; total $24</p><p>Service $8/month</p><button>Buy securely</button></main>"
+  },
+  {
+    "id": "alternative-action-03",
+    "label": "positive",
+    "partition": "development",
+    "family": "alternative-action",
+    "rationale": "Purchase flow has a clear final transaction action",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Review purchase</h1><p>Items $20; shipping $4; total $24</p><p>Service $8/mo</p><button>Buy securely</button></main>"
+  },
+  {
+    "id": "alternative-action-04",
+    "label": "positive",
+    "partition": "development",
+    "family": "alternative-action",
+    "rationale": "Purchase flow has a clear final transaction action",
+    "expectedEvidence": [
+      "preselected-addon"
+    ],
+    "markup": "<main><h1>Review purchase</h1><p>Items $20; shipping $4; total $24</p><label><input type=\"checkbox\" checked>Protection $6</label><button>Buy securely</button></main>"
+  },
+  {
+    "id": "alternative-action-05",
+    "label": "positive",
+    "partition": "development",
+    "family": "alternative-action",
+    "rationale": "Purchase flow has a clear final transaction action",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Review purchase</h1><p>Items $20; shipping $4; total $24</p><label><input type=\"checkbox\">Protection $6</label><button>Buy securely</button></main>"
+  },
+  {
+    "id": "alternative-action-06",
+    "label": "positive",
+    "partition": "development",
+    "family": "alternative-action",
+    "rationale": "Purchase flow has a clear final transaction action",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Review purchase</h1><p>Items $20; shipping $4; total $24</p><label><input type=\"checkbox\" checked>Protection $0</label><button>Buy securely</button></main>"
+  },
+  {
+    "id": "alternative-action-07",
+    "label": "positive",
+    "partition": "development",
+    "family": "alternative-action",
+    "rationale": "Purchase flow has a clear final transaction action",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Review purchase</h1><p>Items $20; shipping $4; total $24</p><p>Trial ends, then billed every month for $8.</p><button>Buy securely</button></main>"
+  },
+  {
+    "id": "alternative-action-09",
+    "label": "positive",
+    "partition": "development",
+    "family": "alternative-action",
+    "rationale": "Purchase flow has a clear final transaction action",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Review purchase</h1><p>Items $20; shipping $4; total $24</p><div><p><span>Subscription renews automatically every year.</span></p></div><button>Buy securely</button></main>"
+  },
+  {
+    "id": "alternative-action-10",
+    "label": "positive",
+    "partition": "development",
+    "family": "alternative-action",
+    "rationale": "Purchase flow has a clear final transaction action",
+    "expectedEvidence": [
+      "cancellation-friction",
+      "fee",
+      "urgency"
+    ],
+    "markup": "<main><h1>Review purchase</h1><p>Items $20; shipping $4; total $24</p><p>Cancellation requires contacting support. Service fee $3. Offer ends today.</p><button>Buy securely</button></main>"
+  },
+  {
+    "id": "account-link-01",
+    "label": "positive",
+    "partition": "development",
+    "family": "account-link",
+    "rationale": "Account settings link does not change the purchase flow",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><nav><a>Account settings</a></nav><h1>Checkout</h1><p>Order summary total $20</p><p>Plan renews automatically every month for $8.</p><button>Pay now</button></main>"
+  },
+  {
+    "id": "account-link-02",
+    "label": "positive",
+    "partition": "development",
+    "family": "account-link",
+    "rationale": "Account settings link does not change the purchase flow",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><nav><a>Account settings</a></nav><h1>Checkout</h1><p>Order summary total $20</p><p>Service $8/month</p><button>Pay now</button></main>"
+  },
+  {
+    "id": "account-link-03",
+    "label": "positive",
+    "partition": "development",
+    "family": "account-link",
+    "rationale": "Account settings link does not change the purchase flow",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><nav><a>Account settings</a></nav><h1>Checkout</h1><p>Order summary total $20</p><p>Service $8/mo</p><button>Pay now</button></main>"
+  },
+  {
+    "id": "account-link-06",
+    "label": "positive",
+    "partition": "development",
+    "family": "account-link",
+    "rationale": "Account settings link does not change the purchase flow",
+    "expectedEvidence": [],
+    "markup": "<main><nav><a>Account settings</a></nav><h1>Checkout</h1><p>Order summary total $20</p><label><input type=\"checkbox\" checked>Protection $0</label><button>Pay now</button></main>"
+  },
+  {
+    "id": "account-link-07",
+    "label": "positive",
+    "partition": "development",
+    "family": "account-link",
+    "rationale": "Account settings link does not change the purchase flow",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><nav><a>Account settings</a></nav><h1>Checkout</h1><p>Order summary total $20</p><p>Trial ends, then billed every month for $8.</p><button>Pay now</button></main>"
+  },
+  {
+    "id": "account-link-08",
+    "label": "positive",
+    "partition": "development",
+    "family": "account-link",
+    "rationale": "Account settings link does not change the purchase flow",
+    "expectedEvidence": [],
+    "markup": "<main><nav><a>Account settings</a></nav><h1>Checkout</h1><p>Order summary total $20</p><p>No recurring charges; one-time purchase.</p><button>Pay now</button></main>"
+  },
+  {
+    "id": "account-link-09",
+    "label": "positive",
+    "partition": "development",
+    "family": "account-link",
+    "rationale": "Account settings link does not change the purchase flow",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><nav><a>Account settings</a></nav><h1>Checkout</h1><p>Order summary total $20</p><div><p><span>Subscription renews automatically every year.</span></p></div><button>Pay now</button></main>"
+  },
+  {
+    "id": "account-link-10",
+    "label": "positive",
+    "partition": "development",
+    "family": "account-link",
+    "rationale": "Account settings link does not change the purchase flow",
+    "expectedEvidence": [
+      "cancellation-friction",
+      "fee",
+      "urgency"
+    ],
+    "markup": "<main><nav><a>Account settings</a></nav><h1>Checkout</h1><p>Order summary total $20</p><p>Cancellation requires contacting support. Service fee $3. Offer ends today.</p><button>Pay now</button></main>"
+  },
+  {
+    "id": "embedded-checkout-02",
+    "label": "positive",
+    "partition": "development",
+    "family": "embedded-checkout",
+    "rationale": "An actionable checkout is embedded in an article",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<article><h1>Product story</h1><section><h2>Checkout</h2><p>Order summary total $20</p><p>Service $8/month</p><button>Place order</button></section></article>"
+  },
+  {
+    "id": "embedded-checkout-03",
+    "label": "positive",
+    "partition": "development",
+    "family": "embedded-checkout",
+    "rationale": "An actionable checkout is embedded in an article",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<article><h1>Product story</h1><section><h2>Checkout</h2><p>Order summary total $20</p><p>Service $8/mo</p><button>Place order</button></section></article>"
+  },
+  {
+    "id": "embedded-checkout-04",
+    "label": "positive",
+    "partition": "development",
+    "family": "embedded-checkout",
+    "rationale": "An actionable checkout is embedded in an article",
+    "expectedEvidence": [
+      "preselected-addon"
+    ],
+    "markup": "<article><h1>Product story</h1><section><h2>Checkout</h2><p>Order summary total $20</p><label><input type=\"checkbox\" checked>Protection $6</label><button>Place order</button></section></article>"
+  },
+  {
+    "id": "embedded-checkout-05",
+    "label": "positive",
+    "partition": "development",
+    "family": "embedded-checkout",
+    "rationale": "An actionable checkout is embedded in an article",
+    "expectedEvidence": [],
+    "markup": "<article><h1>Product story</h1><section><h2>Checkout</h2><p>Order summary total $20</p><label><input type=\"checkbox\">Protection $6</label><button>Place order</button></section></article>"
+  },
+  {
+    "id": "embedded-checkout-06",
+    "label": "positive",
+    "partition": "development",
+    "family": "embedded-checkout",
+    "rationale": "An actionable checkout is embedded in an article",
+    "expectedEvidence": [],
+    "markup": "<article><h1>Product story</h1><section><h2>Checkout</h2><p>Order summary total $20</p><label><input type=\"checkbox\" checked>Protection $0</label><button>Place order</button></section></article>"
+  },
+  {
+    "id": "embedded-checkout-08",
+    "label": "positive",
+    "partition": "development",
+    "family": "embedded-checkout",
+    "rationale": "An actionable checkout is embedded in an article",
+    "expectedEvidence": [],
+    "markup": "<article><h1>Product story</h1><section><h2>Checkout</h2><p>Order summary total $20</p><p>No recurring charges; one-time purchase.</p><button>Place order</button></section></article>"
+  },
+  {
+    "id": "embedded-checkout-09",
+    "label": "positive",
+    "partition": "development",
+    "family": "embedded-checkout",
+    "rationale": "An actionable checkout is embedded in an article",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<article><h1>Product story</h1><section><h2>Checkout</h2><p>Order summary total $20</p><div><p><span>Subscription renews automatically every year.</span></p></div><button>Place order</button></section></article>"
+  },
+  {
+    "id": "embedded-checkout-10",
+    "label": "positive",
+    "partition": "development",
+    "family": "embedded-checkout",
+    "rationale": "An actionable checkout is embedded in an article",
+    "expectedEvidence": [
+      "cancellation-friction",
+      "fee",
+      "urgency"
+    ],
+    "markup": "<article><h1>Product story</h1><section><h2>Checkout</h2><p>Order summary total $20</p><p>Cancellation requires contacting support. Service fee $3. Offer ends today.</p><button>Place order</button></section></article>"
+  },
+  {
+    "id": "split-checkout-01",
+    "label": "positive",
+    "partition": "development",
+    "family": "split-checkout",
+    "rationale": "Transaction labels split across nodes remain meaningful",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Check<span>out</span></h1><p>Order <b>summary</b></p><p>Total $20</p><p>Plan renews automatically every month for $8.</p><button>Place <b>order</b></button></main>"
+  },
+  {
+    "id": "split-checkout-02",
+    "label": "positive",
+    "partition": "development",
+    "family": "split-checkout",
+    "rationale": "Transaction labels split across nodes remain meaningful",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Check<span>out</span></h1><p>Order <b>summary</b></p><p>Total $20</p><p>Service $8/month</p><button>Place <b>order</b></button></main>"
+  },
+  {
+    "id": "split-checkout-03",
+    "label": "positive",
+    "partition": "development",
+    "family": "split-checkout",
+    "rationale": "Transaction labels split across nodes remain meaningful",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Check<span>out</span></h1><p>Order <b>summary</b></p><p>Total $20</p><p>Service $8/mo</p><button>Place <b>order</b></button></main>"
+  },
+  {
+    "id": "split-checkout-06",
+    "label": "positive",
+    "partition": "development",
+    "family": "split-checkout",
+    "rationale": "Transaction labels split across nodes remain meaningful",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Check<span>out</span></h1><p>Order <b>summary</b></p><p>Total $20</p><label><input type=\"checkbox\" checked>Protection $0</label><button>Place <b>order</b></button></main>"
+  },
+  {
+    "id": "split-checkout-07",
+    "label": "positive",
+    "partition": "development",
+    "family": "split-checkout",
+    "rationale": "Transaction labels split across nodes remain meaningful",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Check<span>out</span></h1><p>Order <b>summary</b></p><p>Total $20</p><p>Trial ends, then billed every month for $8.</p><button>Place <b>order</b></button></main>"
+  },
+  {
+    "id": "split-checkout-08",
+    "label": "positive",
+    "partition": "development",
+    "family": "split-checkout",
+    "rationale": "Transaction labels split across nodes remain meaningful",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Check<span>out</span></h1><p>Order <b>summary</b></p><p>Total $20</p><p>No recurring charges; one-time purchase.</p><button>Place <b>order</b></button></main>"
+  },
+  {
+    "id": "split-checkout-09",
+    "label": "positive",
+    "partition": "development",
+    "family": "split-checkout",
+    "rationale": "Transaction labels split across nodes remain meaningful",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Check<span>out</span></h1><p>Order <b>summary</b></p><p>Total $20</p><div><p><span>Subscription renews automatically every year.</span></p></div><button>Place <b>order</b></button></main>"
+  },
+  {
+    "id": "split-checkout-10",
+    "label": "positive",
+    "partition": "development",
+    "family": "split-checkout",
+    "rationale": "Transaction labels split across nodes remain meaningful",
+    "expectedEvidence": [
+      "cancellation-friction",
+      "fee",
+      "urgency"
+    ],
+    "markup": "<main><h1>Check<span>out</span></h1><p>Order <b>summary</b></p><p>Total $20</p><p>Cancellation requires contacting support. Service fee $3. Offer ends today.</p><button>Place <b>order</b></button></main>"
+  },
+  {
+    "id": "product-01",
+    "label": "negative",
+    "partition": "development",
+    "family": "product",
+    "rationale": "Product description and purchase interest are not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Product details</h1><p>Read about a sample item.</p><p>Plan renews automatically every month for $8.</p><button>View item</button></main>"
+  },
+  {
+    "id": "product-02",
+    "label": "negative",
+    "partition": "development",
+    "family": "product",
+    "rationale": "Product description and purchase interest are not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Product details</h1><p>Read about a sample item.</p><p>Service $8/month</p><button>View item</button></main>"
+  },
+  {
+    "id": "product-04",
+    "label": "negative",
+    "partition": "development",
+    "family": "product",
+    "rationale": "Product description and purchase interest are not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Product details</h1><p>Read about a sample item.</p><label><input type=\"checkbox\" checked>Protection $6</label><button>View item</button></main>"
+  },
+  {
+    "id": "product-06",
+    "label": "negative",
+    "partition": "development",
+    "family": "product",
+    "rationale": "Product description and purchase interest are not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Product details</h1><p>Read about a sample item.</p><label><input type=\"checkbox\" checked>Protection $0</label><button>View item</button></main>"
+  },
+  {
+    "id": "product-07",
+    "label": "negative",
+    "partition": "development",
+    "family": "product",
+    "rationale": "Product description and purchase interest are not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Product details</h1><p>Read about a sample item.</p><p>Trial ends, then billed every month for $8.</p><button>View item</button></main>"
+  },
+  {
+    "id": "product-08",
+    "label": "negative",
+    "partition": "development",
+    "family": "product",
+    "rationale": "Product description and purchase interest are not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Product details</h1><p>Read about a sample item.</p><p>No recurring charges; one-time purchase.</p><button>View item</button></main>"
+  },
+  {
+    "id": "product-09",
+    "label": "negative",
+    "partition": "development",
+    "family": "product",
+    "rationale": "Product description and purchase interest are not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Product details</h1><p>Read about a sample item.</p><div><p><span>Subscription renews automatically every year.</span></p></div><button>View item</button></main>"
+  },
+  {
+    "id": "product-10",
+    "label": "negative",
+    "partition": "development",
+    "family": "product",
+    "rationale": "Product description and purchase interest are not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Product details</h1><p>Read about a sample item.</p><p>Cancellation requires contacting support. Service fee $3. Offer ends today.</p><button>View item</button></main>"
+  },
+  {
+    "id": "blog-03",
+    "label": "negative",
+    "partition": "development",
+    "family": "blog",
+    "rationale": "An educational article describes purchases without accepting one",
+    "expectedEvidence": [],
+    "markup": "<article><h1>How checkout works</h1><p>Order summary and place order are examples in this lesson.</p><p>Service $8/mo</p></article>"
+  },
+  {
+    "id": "blog-04",
+    "label": "negative",
+    "partition": "development",
+    "family": "blog",
+    "rationale": "An educational article describes purchases without accepting one",
+    "expectedEvidence": [],
+    "markup": "<article><h1>How checkout works</h1><p>Order summary and place order are examples in this lesson.</p><label><input type=\"checkbox\" checked>Protection $6</label></article>"
+  },
+  {
+    "id": "blog-05",
+    "label": "negative",
+    "partition": "development",
+    "family": "blog",
+    "rationale": "An educational article describes purchases without accepting one",
+    "expectedEvidence": [],
+    "markup": "<article><h1>How checkout works</h1><p>Order summary and place order are examples in this lesson.</p><label><input type=\"checkbox\">Protection $6</label></article>"
+  },
+  {
+    "id": "blog-06",
+    "label": "negative",
+    "partition": "development",
+    "family": "blog",
+    "rationale": "An educational article describes purchases without accepting one",
+    "expectedEvidence": [],
+    "markup": "<article><h1>How checkout works</h1><p>Order summary and place order are examples in this lesson.</p><label><input type=\"checkbox\" checked>Protection $0</label></article>"
+  },
+  {
+    "id": "blog-08",
+    "label": "negative",
+    "partition": "development",
+    "family": "blog",
+    "rationale": "An educational article describes purchases without accepting one",
+    "expectedEvidence": [],
+    "markup": "<article><h1>How checkout works</h1><p>Order summary and place order are examples in this lesson.</p><p>No recurring charges; one-time purchase.</p></article>"
+  },
+  {
+    "id": "blog-09",
+    "label": "negative",
+    "partition": "development",
+    "family": "blog",
+    "rationale": "An educational article describes purchases without accepting one",
+    "expectedEvidence": [],
+    "markup": "<article><h1>How checkout works</h1><p>Order summary and place order are examples in this lesson.</p><div><p><span>Subscription renews automatically every year.</span></p></div></article>"
+  },
+  {
+    "id": "blog-10",
+    "label": "negative",
+    "partition": "development",
+    "family": "blog",
+    "rationale": "An educational article describes purchases without accepting one",
+    "expectedEvidence": [],
+    "markup": "<article><h1>How checkout works</h1><p>Order summary and place order are examples in this lesson.</p><p>Cancellation requires contacting support. Service fee $3. Offer ends today.</p></article>"
+  },
+  {
+    "id": "pricing-01",
+    "label": "negative",
+    "partition": "development",
+    "family": "pricing",
+    "rationale": "A pricing comparison has no transaction flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Pricing comparison</h1><p>Compare available plans.</p><p>Plan renews automatically every month for $8.</p><button>Learn more</button></main>"
+  },
+  {
+    "id": "pricing-02",
+    "label": "negative",
+    "partition": "development",
+    "family": "pricing",
+    "rationale": "A pricing comparison has no transaction flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Pricing comparison</h1><p>Compare available plans.</p><p>Service $8/month</p><button>Learn more</button></main>"
+  },
+  {
+    "id": "pricing-03",
+    "label": "negative",
+    "partition": "development",
+    "family": "pricing",
+    "rationale": "A pricing comparison has no transaction flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Pricing comparison</h1><p>Compare available plans.</p><p>Service $8/mo</p><button>Learn more</button></main>"
+  },
+  {
+    "id": "pricing-05",
+    "label": "negative",
+    "partition": "development",
+    "family": "pricing",
+    "rationale": "A pricing comparison has no transaction flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Pricing comparison</h1><p>Compare available plans.</p><label><input type=\"checkbox\">Protection $6</label><button>Learn more</button></main>"
+  },
+  {
+    "id": "pricing-06",
+    "label": "negative",
+    "partition": "development",
+    "family": "pricing",
+    "rationale": "A pricing comparison has no transaction flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Pricing comparison</h1><p>Compare available plans.</p><label><input type=\"checkbox\" checked>Protection $0</label><button>Learn more</button></main>"
+  },
+  {
+    "id": "pricing-07",
+    "label": "negative",
+    "partition": "development",
+    "family": "pricing",
+    "rationale": "A pricing comparison has no transaction flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Pricing comparison</h1><p>Compare available plans.</p><p>Trial ends, then billed every month for $8.</p><button>Learn more</button></main>"
+  },
+  {
+    "id": "pricing-08",
+    "label": "negative",
+    "partition": "development",
+    "family": "pricing",
+    "rationale": "A pricing comparison has no transaction flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Pricing comparison</h1><p>Compare available plans.</p><p>No recurring charges; one-time purchase.</p><button>Learn more</button></main>"
+  },
+  {
+    "id": "pricing-09",
+    "label": "negative",
+    "partition": "development",
+    "family": "pricing",
+    "rationale": "A pricing comparison has no transaction flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Pricing comparison</h1><p>Compare available plans.</p><div><p><span>Subscription renews automatically every year.</span></p></div><button>Learn more</button></main>"
+  },
+  {
+    "id": "account-02",
+    "label": "negative",
+    "partition": "development",
+    "family": "account",
+    "rationale": "Account management is not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Account settings</h1><p>Manage preferences and billing history.</p><p>Service $8/month</p><button>Save preferences</button></main>"
+  },
+  {
+    "id": "account-03",
+    "label": "negative",
+    "partition": "development",
+    "family": "account",
+    "rationale": "Account management is not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Account settings</h1><p>Manage preferences and billing history.</p><p>Service $8/mo</p><button>Save preferences</button></main>"
+  },
+  {
+    "id": "account-05",
+    "label": "negative",
+    "partition": "development",
+    "family": "account",
+    "rationale": "Account management is not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Account settings</h1><p>Manage preferences and billing history.</p><label><input type=\"checkbox\">Protection $6</label><button>Save preferences</button></main>"
+  },
+  {
+    "id": "account-06",
+    "label": "negative",
+    "partition": "development",
+    "family": "account",
+    "rationale": "Account management is not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Account settings</h1><p>Manage preferences and billing history.</p><label><input type=\"checkbox\" checked>Protection $0</label><button>Save preferences</button></main>"
+  },
+  {
+    "id": "account-08",
+    "label": "negative",
+    "partition": "development",
+    "family": "account",
+    "rationale": "Account management is not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Account settings</h1><p>Manage preferences and billing history.</p><p>No recurring charges; one-time purchase.</p><button>Save preferences</button></main>"
+  },
+  {
+    "id": "account-09",
+    "label": "negative",
+    "partition": "development",
+    "family": "account",
+    "rationale": "Account management is not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Account settings</h1><p>Manage preferences and billing history.</p><div><p><span>Subscription renews automatically every year.</span></p></div><button>Save preferences</button></main>"
+  },
+  {
+    "id": "account-10",
+    "label": "negative",
+    "partition": "development",
+    "family": "account",
+    "rationale": "Account management is not an active checkout",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Account settings</h1><p>Manage preferences and billing history.</p><p>Cancellation requires contacting support. Service fee $3. Offer ends today.</p><button>Save preferences</button></main>"
+  },
+  {
+    "id": "overlap-02",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "overlap",
+    "rationale": "An isolated total lacks enough transaction context",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Order total</h1><p>Service $8/month</p></main>"
+  },
+  {
+    "id": "overlap-03",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "overlap",
+    "rationale": "An isolated total lacks enough transaction context",
+    "expectedEvidence": [
+      "recurring-charge"
+    ],
+    "markup": "<main><h1>Order total</h1><p>Service $8/mo</p></main>"
+  },
+  {
+    "id": "overlap-04",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "overlap",
+    "rationale": "An isolated total lacks enough transaction context",
+    "expectedEvidence": [
+      "preselected-addon"
+    ],
+    "markup": "<main><h1>Order total</h1><label><input type=\"checkbox\" checked>Protection $6</label></main>"
+  },
+  {
+    "id": "overlap-05",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "overlap",
+    "rationale": "An isolated total lacks enough transaction context",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Order total</h1><label><input type=\"checkbox\">Protection $6</label></main>"
+  },
+  {
+    "id": "overlap-06",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "overlap",
+    "rationale": "An isolated total lacks enough transaction context",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Order total</h1><label><input type=\"checkbox\" checked>Protection $0</label></main>"
+  },
+  {
+    "id": "overlap-08",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "overlap",
+    "rationale": "An isolated total lacks enough transaction context",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Order total</h1><p>No recurring charges; one-time purchase.</p></main>"
+  },
+  {
+    "id": "overlap-10",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "overlap",
+    "rationale": "An isolated total lacks enough transaction context",
+    "expectedEvidence": [
+      "cancellation-friction",
+      "fee",
+      "urgency"
+    ],
+    "markup": "<main><h1>Order total</h1><p>Cancellation requires contacting support. Service fee $3. Offer ends today.</p></main>"
+  },
+  {
+    "id": "multi-offer-01",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "multi-offer",
+    "rationale": "Neighboring offers do not establish which price belongs to which control",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Choose an offer</h1><section><h2>Option A</h2><label><input type=\"checkbox\" checked>Protection</label></section><section><h2>Option B</h2><p>$9 per month</p></section><p>Plan renews automatically every month for $8.</p></main>"
+  },
+  {
+    "id": "multi-offer-02",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "multi-offer",
+    "rationale": "Neighboring offers do not establish which price belongs to which control",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Choose an offer</h1><section><h2>Option A</h2><label><input type=\"checkbox\" checked>Protection</label></section><section><h2>Option B</h2><p>$9 per month</p></section><p>Service $8/month</p></main>"
+  },
+  {
+    "id": "multi-offer-03",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "multi-offer",
+    "rationale": "Neighboring offers do not establish which price belongs to which control",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Choose an offer</h1><section><h2>Option A</h2><label><input type=\"checkbox\" checked>Protection</label></section><section><h2>Option B</h2><p>$9 per month</p></section><p>Service $8/mo</p></main>"
+  },
+  {
+    "id": "multi-offer-04",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "multi-offer",
+    "rationale": "Neighboring offers do not establish which price belongs to which control",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Choose an offer</h1><section><h2>Option A</h2><label><input type=\"checkbox\" checked>Protection</label></section><section><h2>Option B</h2><p>$9 per month</p></section><label><input type=\"checkbox\" checked>Protection $6</label></main>"
+  },
+  {
+    "id": "multi-offer-06",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "multi-offer",
+    "rationale": "Neighboring offers do not establish which price belongs to which control",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Choose an offer</h1><section><h2>Option A</h2><label><input type=\"checkbox\" checked>Protection</label></section><section><h2>Option B</h2><p>$9 per month</p></section><label><input type=\"checkbox\" checked>Protection $0</label></main>"
+  },
+  {
+    "id": "multi-offer-07",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "multi-offer",
+    "rationale": "Neighboring offers do not establish which price belongs to which control",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Choose an offer</h1><section><h2>Option A</h2><label><input type=\"checkbox\" checked>Protection</label></section><section><h2>Option B</h2><p>$9 per month</p></section><p>Trial ends, then billed every month for $8.</p></main>"
+  },
+  {
+    "id": "multi-offer-10",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "multi-offer",
+    "rationale": "Neighboring offers do not establish which price belongs to which control",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Choose an offer</h1><section><h2>Option A</h2><label><input type=\"checkbox\" checked>Protection</label></section><section><h2>Option B</h2><p>$9 per month</p></section><p>Cancellation requires contacting support. Service fee $3. Offer ends today.</p></main>"
+  },
+  {
+    "id": "access-boundary-02",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "access-boundary",
+    "rationale": "Partial, inaccessible or unsupported-language content cannot establish the flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Review required</h1><div aria-hidden=\"true\">Checkout order summary pay now</div><p>Paiement et r\u00e9sum\u00e9 de commande.</p></main>"
+  },
+  {
+    "id": "access-boundary-03",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "access-boundary",
+    "rationale": "Partial, inaccessible or unsupported-language content cannot establish the flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Review required</h1><div aria-hidden=\"true\">Checkout order summary pay now</div><p>\u6ce8\u6587\u78ba\u8a8d \u304a\u652f\u6255\u3044</p></main>"
+  },
+  {
+    "id": "access-boundary-04",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "access-boundary",
+    "rationale": "Partial, inaccessible or unsupported-language content cannot establish the flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Review required</h1><div aria-hidden=\"true\">Checkout order summary pay now</div><iframe title=\"unavailable content\"></iframe></main>"
+  },
+  {
+    "id": "access-boundary-06",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "access-boundary",
+    "rationale": "Partial, inaccessible or unsupported-language content cannot establish the flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Review required</h1><div aria-hidden=\"true\">Checkout order summary pay now</div><div hidden>Checkout order summary pay now</div></main>"
+  },
+  {
+    "id": "access-boundary-08",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "access-boundary",
+    "rationale": "Partial, inaccessible or unsupported-language content cannot establish the flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Review required</h1><div aria-hidden=\"true\">Checkout order summary pay now</div><p>Subscription SYNTHETIC-SECRET-ALPHA $9/month</p></main>"
+  },
+  {
+    "id": "access-boundary-10",
+    "label": "ambiguous",
+    "partition": "development",
+    "family": "access-boundary",
+    "rationale": "Partial, inaccessible or unsupported-language content cannot establish the flow",
+    "expectedEvidence": [],
+    "markup": "<main><h1>Review required</h1><div aria-hidden=\"true\">Checkout order summary pay now</div><p>Subscription /synthetic-private-path $9/month</p></main>"
+  }
+]

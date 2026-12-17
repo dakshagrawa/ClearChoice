@@ -8,3 +8,4 @@ test-results/
 .release-manifest.json
 .clearchoice/
 active-tab-qa.json
+qa/recognition/work-evidence.json

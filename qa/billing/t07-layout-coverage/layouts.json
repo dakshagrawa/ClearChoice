@@ -1,0 +1,17 @@
+[
+ {"name":"review-main","html":"<main><h1>Review purchase</h1><p>Items $20; shipping $4; total $24</p>SOURCE<button>Buy securely</button></main>","count":3},
+ {"name":"incidental-nav","html":"<main><nav><a href='#account'>Account settings</a></nav><h1>Checkout</h1><p>Order summary total $20</p>SOURCE<button>Pay now</button></main>","count":3},
+ {"name":"embedded-section","html":"<article><h1>Product story</h1><section><h2>Checkout</h2><p>Order summary total $20</p>SOURCE<button>Place order</button></section></article>","count":3},
+ {"name":"inline-main","html":"<main><h1>Check<span>out</span></h1><p>Order <b>summary</b></p><p>Total $20</p>SOURCE<button>Place <b>order</b></button></main>","count":3},
+ {"name":"generic-continue","html":"<main><h1>Checkout</h1><p>Order summary total $20</p>SOURCE<button>Continue</button></main>","count":0},
+ {"name":"article-borrowed-heading","html":"<article><h1>Checkout</h1><section><p>Order summary total $20</p>SOURCE<button>Place order</button></section></article>","count":0},
+ {"name":"report-embedded","html":"<article class='report'><section><h2>Checkout</h2><p>Order summary total $20</p>SOURCE<button>Place order</button></section></article>","count":0},
+ {"name":"quoted-embedded","html":"<article><blockquote><section><h2>Checkout</h2><p>Order summary total $20</p>SOURCE<button>Place order</button></section></blockquote></article>","count":0},
+ {"name":"two-main-offers","html":"<main><section><h2>Checkout</h2><p>Order summary total $20</p>SOURCE<button>Place order</button></section><section><h2>Checkout</h2><p>Order summary total $30</p><button>Pay now</button></section></main>","count":0},
+ {"name":"cross-summary","html":"<main><h1>Checkout</h1><p>Order summary total $20</p><section>SOURCE<button>Pay now</button></section></main>","count":0},
+ {"name":"rich-control","html":"<main><h1>Checkout</h1><p>Order summary total $20</p>SOURCE<button>Place <input>order</button></main>","count":0},
+ {"name":"editable-inline","html":"<main><h1>Checkout</h1><p>Order summary total $20</p>SOURCE<button>Place <b contenteditable='true'>order</b></button></main>","count":0},
+ {"name":"occluded-inline","html":"<main><h1>Checkout</h1><p>Order summary total $20</p>SOURCE<button>Place <b data-occluded>order</b></button></main>","count":0},
+ {"name":"hidden-inline","html":"<main><h1>Checkout</h1><p>Order summary total $20</p>SOURCE<button>Place <b hidden>order</b></button></main>","count":0},
+ {"name":"generated-inline","html":"<main><h1>Checkout</h1><p>Order summary total $20</p>SOURCE<button>Place <b data-pseudo-content='generated'>order</b></button></main>","count":0}
+]

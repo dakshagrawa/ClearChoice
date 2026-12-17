@@ -1,0 +1,267 @@
+[
+  {
+    "category": "cancellation",
+    "label": "positive",
+    "source": "To cancel this offer, contact support."
+  },
+  {
+    "category": "cancellation",
+    "label": "positive",
+    "source": "To cancel this subscription, call support."
+  },
+  {
+    "category": "cancellation",
+    "label": "positive",
+    "source": "Cancellation of this offer requires 30 days notice."
+  },
+  {
+    "category": "cancellation",
+    "label": "positive",
+    "source": "Cancellation of this subscription requires phone contact."
+  },
+  {
+    "category": "cancellation",
+    "label": "positive",
+    "source": "To cancel this plan, call customer support."
+  },
+  {
+    "category": "cancellation",
+    "label": "positive",
+    "source": "  To cancel this offer, contact support.  "
+  },
+  {
+    "category": "cancellation",
+    "label": "negative",
+    "source": "There is no need to contact support to cancel this offer."
+  },
+  {
+    "category": "cancellation",
+    "label": "negative",
+    "source": "Cancellation of this offer does not require 30 days notice."
+  },
+  {
+    "category": "cancellation",
+    "label": "negative",
+    "source": "You can cancel this offer online anytime."
+  },
+  {
+    "category": "cancellation",
+    "label": "negative",
+    "source": "To cancel this order, contact support."
+  },
+  {
+    "category": "cancellation",
+    "label": "negative",
+    "source": "This offer has no cancellation requirement."
+  },
+  {
+    "category": "cancellation",
+    "label": "negative",
+    "source": "To cancel that offer, contact support."
+  },
+  {
+    "category": "cancellation",
+    "label": "ambiguous",
+    "source": "If you cancel this offer, contact support."
+  },
+  {
+    "category": "cancellation",
+    "label": "ambiguous",
+    "source": "Example: To cancel this offer, contact support."
+  },
+  {
+    "category": "cancellation",
+    "label": "ambiguous",
+    "source": "\"To cancel this offer, contact support.\""
+  },
+  {
+    "category": "cancellation",
+    "label": "ambiguous",
+    "source": "Contact support for cancellation."
+  },
+  {
+    "category": "cancellation",
+    "label": "ambiguous",
+    "source": "To cancel an offer, contact support."
+  },
+  {
+    "category": "fee",
+    "label": "positive",
+    "source": "This offer includes a $5 processing fee."
+  },
+  {
+    "category": "fee",
+    "label": "positive",
+    "source": "A $2.50 service fee applies to this offer."
+  },
+  {
+    "category": "fee",
+    "label": "positive",
+    "source": "A processing fee applies to this order."
+  },
+  {
+    "category": "fee",
+    "label": "positive",
+    "source": "A surcharge applies to this offer."
+  },
+  {
+    "category": "fee",
+    "label": "positive",
+    "source": "This order includes a \u20ac3 additional fee."
+  },
+  {
+    "category": "fee",
+    "label": "positive",
+    "source": "A \u00a31.25 surcharge applies to this order."
+  },
+  {
+    "category": "fee",
+    "label": "negative",
+    "source": "A $0 processing fee applies to this offer."
+  },
+  {
+    "category": "fee",
+    "label": "negative",
+    "source": "A $0.00 processing fee applies to this offer."
+  },
+  {
+    "category": "fee",
+    "label": "negative",
+    "source": "No processing fee applies to this offer."
+  },
+  {
+    "category": "fee",
+    "label": "negative",
+    "source": "A waived service fee applies to this offer."
+  },
+  {
+    "category": "fee",
+    "label": "negative",
+    "source": "Tax: $5."
+  },
+  {
+    "category": "fee",
+    "label": "negative",
+    "source": "This offer costs $5."
+  },
+  {
+    "category": "fee",
+    "label": "negative",
+    "source": "No extra fee applies to this offer."
+  },
+  {
+    "category": "fee",
+    "label": "negative",
+    "source": "A $5 optional service fee applies to this offer."
+  },
+  {
+    "category": "fee",
+    "label": "ambiguous",
+    "source": "A $5 processing fee may apply to this offer."
+  },
+  {
+    "category": "fee",
+    "label": "ambiguous",
+    "source": "A $5 processing fee applies."
+  },
+  {
+    "category": "fee",
+    "label": "ambiguous",
+    "source": "A 5 processing fee applies to this offer."
+  },
+  {
+    "category": "fee",
+    "label": "ambiguous",
+    "source": "Example: A $5 processing fee applies to this offer."
+  },
+  {
+    "category": "fee",
+    "label": "ambiguous",
+    "source": "A $5 processing fee applies to another offer."
+  },
+  {
+    "category": "urgency",
+    "label": "positive",
+    "source": "This offer expires on December 31."
+  },
+  {
+    "category": "urgency",
+    "label": "positive",
+    "source": "This offer ends in 2 hours."
+  },
+  {
+    "category": "urgency",
+    "label": "positive",
+    "source": "Offer ends in 10 minutes."
+  },
+  {
+    "category": "urgency",
+    "label": "positive",
+    "source": "This order deadline is December 31."
+  },
+  {
+    "category": "urgency",
+    "label": "positive",
+    "source": "This offer expires in 30 seconds."
+  },
+  {
+    "category": "urgency",
+    "label": "positive",
+    "source": "Offer expires on January 5."
+  },
+  {
+    "category": "urgency",
+    "label": "negative",
+    "source": "This offer does not expire on December 31."
+  },
+  {
+    "category": "urgency",
+    "label": "negative",
+    "source": "This offer has no expiry."
+  },
+  {
+    "category": "urgency",
+    "label": "negative",
+    "source": "Your order ships on December 31."
+  },
+  {
+    "category": "urgency",
+    "label": "negative",
+    "source": "Cancel this offer by December 31."
+  },
+  {
+    "category": "urgency",
+    "label": "negative",
+    "source": "12:30"
+  },
+  {
+    "category": "urgency",
+    "label": "negative",
+    "source": "December 31"
+  },
+  {
+    "category": "urgency",
+    "label": "ambiguous",
+    "source": "If purchased, this offer expires on December 31."
+  },
+  {
+    "category": "urgency",
+    "label": "ambiguous",
+    "source": "Example: This offer expires on December 31."
+  },
+  {
+    "category": "urgency",
+    "label": "ambiguous",
+    "source": "\"This offer expires on December 31.\""
+  },
+  {
+    "category": "urgency",
+    "label": "ambiguous",
+    "source": "An offer expires on December 31."
+  },
+  {
+    "category": "urgency",
+    "label": "ambiguous",
+    "source": "This offer may expire on December 31."
+  }
+]

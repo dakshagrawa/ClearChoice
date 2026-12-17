@@ -1,0 +1,650 @@
+{
+  "total": 90,
+  "positives": 40,
+  "negatives": 30,
+  "ambiguous": 20,
+  "tp": 40,
+  "fp": 0,
+  "precision": 1,
+  "recall": 1,
+  "specificity": 1,
+  "uncertainByClass": {
+    "positive": 0,
+    "negative": 7,
+    "ambiguous": 20
+  },
+  "ambiguousUncertainRate": 1,
+  "falsePositiveIds": [],
+  "rows": [
+    {
+      "id": "standard-01",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "standard-02",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "standard-03",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "standard-04",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "standard-05",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "standard-06",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "standard-07",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "standard-08",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "alternative-action-02",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "alternative-action-03",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "alternative-action-04",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "alternative-action-05",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "alternative-action-06",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "alternative-action-07",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "alternative-action-09",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "alternative-action-10",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "account-link-01",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "account-link-02",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "account-link-03",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "account-link-06",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "account-link-07",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "account-link-08",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "account-link-09",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "account-link-10",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "embedded-checkout-02",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "embedded-checkout-03",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "embedded-checkout-04",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "embedded-checkout-05",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "embedded-checkout-06",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "embedded-checkout-08",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "embedded-checkout-09",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "embedded-checkout-10",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "split-checkout-01",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "split-checkout-02",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "split-checkout-03",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "split-checkout-06",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "split-checkout-07",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "split-checkout-08",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "split-checkout-09",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "split-checkout-10",
+      "label": "positive",
+      "status": "supported",
+      "reason": "transaction",
+      "legacy": "supported"
+    },
+    {
+      "id": "product-01",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "product-02",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "product-04",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "product-06",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "product-07",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "product-08",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "product-09",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "product-10",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "blog-03",
+      "label": "negative",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "blog-04",
+      "label": "negative",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "blog-05",
+      "label": "negative",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "blog-06",
+      "label": "negative",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "blog-08",
+      "label": "negative",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "blog-09",
+      "label": "negative",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "blog-10",
+      "label": "negative",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "pricing-01",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "pricing-02",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "pricing-03",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "pricing-05",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "pricing-06",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "pricing-07",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "pricing-08",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "pricing-09",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "account-02",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "account-03",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "account-05",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "account-06",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "account-08",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "account-09",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "account-10",
+      "label": "negative",
+      "status": "unsupported",
+      "reason": "no_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "overlap-02",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "overlap-03",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "overlap-04",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "overlap-05",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "overlap-06",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "overlap-08",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "overlap-10",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "multi-offer-01",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "multi-offer-02",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "multi-offer-03",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "multi-offer-04",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "multi-offer-06",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "multi-offer-07",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "multi-offer-10",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "partial_evidence",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "access-boundary-02",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "inaccessible",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "access-boundary-03",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "inaccessible",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "access-boundary-04",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "inaccessible",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "access-boundary-06",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "inaccessible",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "access-boundary-08",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "inaccessible",
+      "legacy": "unsupported"
+    },
+    {
+      "id": "access-boundary-10",
+      "label": "ambiguous",
+      "status": "uncertain",
+      "reason": "inaccessible",
+      "legacy": "unsupported"
+    }
+  ]
+}
