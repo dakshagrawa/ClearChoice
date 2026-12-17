@@ -22,7 +22,7 @@ No private contact email, private vulnerability route, or Discussions channel ha
 
 Use synthetic descriptions, not copied checkout content. A report should identify:
 
-1. **Build version**: copy the release tag or candidate identity and Chrome’s numeric version. Historical published beta 2 has release tag `v1.0.0-tester-beta.2`, numeric `1.0.0`, and preserved display version `1.0.0-rc.3`; the internal `1.1.1-beta.1` candidate uses numeric `1.1.1`. Do not mix their evidence.
+1. **Build version**: copy the release tag or candidate identity and Chrome’s numeric version. Historical published beta 2 has release tag `v1.0.0-tester-beta.2`, numeric `1.0.0`, and preserved display version `1.0.0-rc.3`; the internal `1.1.1-beta.2` candidate uses numeric `1.1.1`. Do not mix their evidence.
 2. **Environment**: browser name/version and operating system/version, including ChromeOS if applicable. Note managed-browser restrictions without naming your organization.
 3. **Mock scenario**: fixture identifier such as `clean`, `recurring`, `addon`, `mixed`, `dynamic-beta`, `marketing-article`, or `account-settings`. For installation or popup-only problems, say “no fixture”. Do not include the URL or file path.
 4. **Steps**: the controls you used, in order, including **Enable**, **Disable**, **Turn Global On**, or **Turn Global Off** where present. Name the visible permission result without copying private data.

@@ -1,6 +1,6 @@
-# ClearChoice 1.1.1-beta.1 threat model
+# ClearChoice 1.1.1-beta.2 threat model
 
-This is the unreleased `1.1.1-beta.1` internal tester candidate, not release-ready or published. Notices are advisory-only; false positives and false negatives remain possible. ClearChoice makes no legal, compliance, safety, or deceptive-site conclusion and does not automate purchases, payments, account actions, cancellations, refunds, or form submission. Chrome Web Store review and submission are future separate work, not complete. Production acceptance remains blocked; human QA is stopped. See [production readiness](../production-readiness.md). Package/display identity is `1.1.1-beta.1`; Chrome numeric version is `1.1.1`, advancing beyond the prior `1.0.0` and `1.1.0` (`1.1.0-tester.5`) identities. This is not a stable release.
+This is the unreleased `1.1.1-beta.2` internal tester candidate, not release-ready or published. Notices are advisory-only; false positives and false negatives remain possible. ClearChoice makes no legal, compliance, safety, or deceptive-site conclusion and does not automate purchases, payments, account actions, cancellations, refunds, or form submission. Chrome Web Store review and submission are future separate work, not complete. Production acceptance remains blocked; human QA is stopped. See [production readiness](../production-readiness.md). Package/display identity is `1.1.1-beta.1`; Chrome numeric version is `1.1.1`, advancing beyond the prior `1.0.0` and `1.1.0` (`1.1.0-tester.5`) identities. This is not a stable release.
 
 ## Permission and message boundary
 

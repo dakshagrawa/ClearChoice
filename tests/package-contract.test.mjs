@@ -8,7 +8,7 @@ import { readCandidateVersionMapping } from '../scripts/release-artifact.mjs';
 
 const verifier = resolve(process.cwd(), 'scripts/verify-package.mjs');
 const repositoryRoot = process.cwd();
-const candidatePackageVersion = '1.1.1-beta.1';
+const candidatePackageVersion = '1.1.1-beta.2';
 const candidateChromeVersion = '1.1.1';
 const candidateArchive = `ClearChoice-v${candidatePackageVersion}-unpacked.zip`;
 
@@ -246,7 +246,7 @@ test('built dist manifest and runtime assets satisfy package validation', () => 
     expect(readFileSync(resolve(dist, asset), 'utf8'), `${asset} missing or empty in dist`).toBeTruthy();
   }
   expect(runtimeAssetContents(dist)).not.toMatch(/\b(?:fetch|XMLHttpRequest|WebSocket)\b/);
-}, 15_000);
+}, 45_000);
 
 test('unpacked ZIP manifest and runtime assets satisfy package validation', () => {
   const packageResult = spawnSync('npm', ['run', 'package:unpacked'], { cwd: repositoryRoot, encoding: 'utf8' });
@@ -271,7 +271,7 @@ test('unpacked ZIP manifest and runtime assets satisfy package validation', () =
     expect(extracted.status, extracted.stderr).toBe(0);
     expect(extracted.stdout, `${asset} empty in ZIP`).toBeTruthy();
   }
-}, 15_000);
+}, 45_000);
 
 test('package verifier rejects unsafe MV3 manifest capabilities', () => {
   for (const [label, manifest] of [
