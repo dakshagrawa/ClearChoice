@@ -76,13 +76,13 @@ test('Chromium rejects a built extension whose manifest version is a prerelease 
   const manifestPath = resolve(invalidExtensionPath, 'manifest.json');
   const originalManifest = await readFile(manifestPath);
   const originalManifestText = originalManifest.toString('utf8');
-  const numericVersion = /("version"\s*:\s*")1\.0\.0(")/g;
+  const numericVersion = /("version"\s*:\s*")(\d+(?:\.\d+){0,3})(")/g;
   const numericVersionMatches = [...originalManifestText.matchAll(numericVersion)];
   expect(numericVersionMatches).toHaveLength(1);
   const [numericVersionMatch] = numericVersionMatches;
   const versionStart = numericVersionMatch.index! + numericVersionMatch[1].length;
-  const originalVersion = '1.0.0';
-  const invalidVersion = '1.0.0-rc.1';
+  const originalVersion = numericVersionMatch[2];
+  const invalidVersion = `${originalVersion}-rc.1`;
   const originalVersionEnd = versionStart + originalVersion.length;
   const invalidVersionEnd = versionStart + invalidVersion.length;
   const invalidManifest = Buffer.from(`${originalManifestText.slice(0, versionStart)}${invalidVersion}${originalManifestText.slice(originalVersionEnd)}`);
@@ -108,7 +108,7 @@ test('Chromium rejects a built extension whose manifest version is a prerelease 
   }
 });
 
-test('packaged direct-popup automation does not claim an activeTab grant', async () => {
+test('packaged direct-popup tab denies untrusted policy access without an activeTab claim', async () => {
   const { server, origin } = await startFixtureServer();
   const userDataDir = await mkdtemp(resolve(tmpdir(), 'clearchoice-e2e-'));
   const context = await chromium.launchPersistentContext(userDataDir, {
@@ -130,17 +130,19 @@ test('packaged direct-popup automation does not claim an activeTab grant', async
     await fixture.bringToFront();
     await fixture.keyboard.press('Control+Shift+Y');
     await expect.poll(() => fixture.evaluate(() => window.__clearchoiceKeyEvents.includes('Y'))).toBe(true);
-    await popup.getByRole('button', { name: 'Analyze' }).click();
-
+    await expect(popup.getByRole('button', { name: 'Analyze' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'Analyze' })).toBeDisabled();
     await expect(fixture.locator('aside[data-clearchoice-panel]')).toHaveCount(0);
-    await expect(popup.locator('main > p[role="status"]')).toHaveText('ClearChoice could not analyze this page. Reload and try again.');
+    await expect(popup.locator('[data-analysis-status]')).toHaveText('Analysis settings unavailable; analysis is paused in this popup until settings are confirmed.');
+    const policyResponse = await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'CLEARCHOICE_POLICY_GET', version: 1 }));
+    expect(policyResponse).toEqual({ ok: false, error: 'request-failed' });
   } finally {
     await closeExtension(context, userDataDir);
     await closeServer(server);
   }
 });
 
-test('packaged-popup accessibility has no serious or critical Axe violations and reaches Analyze and Restore by Tab', async () => {
+test('untrusted direct-popup tab retains accessible UI while analysis stays denied', async () => {
   const userDataDir = await mkdtemp(resolve(tmpdir(), 'clearchoice-popup-a11y-'));
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium',
@@ -155,11 +157,12 @@ test('packaged-popup accessibility has no serious or critical Axe violations and
     const results = await new AxeBuilder({ page: popup }).analyze();
     expect(results.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact ?? ''))).toEqual([]);
 
-    await popup.locator('body').focus();
-    await popup.keyboard.press('Tab');
-    await expect(popup.getByRole('button', { name: 'Analyze' })).toBeFocused();
-    await popup.keyboard.press('Tab');
-    await expect(popup.getByRole('button', { name: 'Restore' })).toBeFocused();
+    await expect(popup.getByRole('button', { name: 'Analyze' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'Analyze' })).toBeDisabled();
+    await expect(popup.getByRole('button', { name: 'Restore' })).toBeVisible();
+    await expect(popup.locator('[data-analysis-status]')).toHaveText('Analysis settings unavailable; analysis is paused in this popup until settings are confirmed.');
+    // Native popup keyboard traversal is exercised in popup-native-accessibility.
+    // An extension tab is intentionally not a trusted popup sender.
   } finally {
     await closeExtension(context, userDataDir);
   }

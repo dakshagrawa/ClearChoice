@@ -1,0 +1,324 @@
+{
+  "provenance": "Entirely synthetic authored markup; not recovered screenshot HTML, original merchant evidence, or real checkout data. Labels fixed before execution.",
+  "scope": "Accessible top-level English DOM; zero accepted findings never establishes whole-checkout safety.",
+  "mockOrigin": "https://checkout.example.test",
+  "shellHtml": "<section><h1>Checkout</h1><aside>Order summary \u2014 Subtotal: $24</aside><form><button type=\"button\" disabled>Place order</button></form></section>",
+  "cases": [
+    {
+      "id": "paragraph-monthly",
+      "synthetic": true,
+      "html": "<p>Plan costs $12 per month.</p>",
+      "expectedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "labelRationale": "Explicit amount and repeated cadence.",
+      "privacyControl": false
+    },
+    {
+      "id": "list-weekly",
+      "synthetic": true,
+      "html": "<ul><li>Service billed weekly at \u00a34.</li></ul>",
+      "expectedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "labelRationale": "Explicit billing cadence.",
+      "privacyControl": false
+    },
+    {
+      "id": "label-yearly",
+      "synthetic": true,
+      "html": "<label>Membership renews automatically every year.</label>",
+      "expectedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "labelRationale": "Explicit automatic yearly renewal.",
+      "privacyControl": false
+    },
+    {
+      "id": "button-adjacent",
+      "synthetic": true,
+      "html": "<div><p>Subscription costs \u20ac9 per month.</p><button type=\"button\" disabled>Continue</button></div>",
+      "expectedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "labelRationale": "Static disclosure adjacent to inert action.",
+      "privacyControl": false
+    },
+    {
+      "id": "split-inline",
+      "synthetic": true,
+      "html": "<p>Plan <b>$7</b> per <em>month</em>.</p>",
+      "expectedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "labelRationale": "Inline markup preserves cadence wording.",
+      "privacyControl": false
+    },
+    {
+      "id": "annual-billed",
+      "synthetic": true,
+      "html": "<aside>You will be charged annually.</aside>",
+      "expectedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "labelRationale": "Explicit annual repeated charge.",
+      "privacyControl": false
+    },
+    {
+      "id": "subscription-terms",
+      "synthetic": true,
+      "html": "<p>This is a subscription. Cancel any time.</p>",
+      "expectedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "labelRationale": "Subscription language alone is a review signal, not proof of an amount.",
+      "privacyControl": false
+    },
+    {
+      "id": "prechecked-paid",
+      "synthetic": true,
+      "html": "<label><input type=\"checkbox\" checked disabled value=\"fake-only\">Gift wrapping $3</label>",
+      "expectedContext": "supported",
+      "expectedKinds": [
+        "preselected-addon"
+      ],
+      "labelRationale": "Paid optional checkbox is checked in source.",
+      "privacyControl": false
+    },
+    {
+      "id": "external-label-radio",
+      "synthetic": true,
+      "html": "<input type=\"radio\" id=\"mock-addon\" checked disabled value=\"fake-only\"><label for=\"mock-addon\">Premium support $6</label>",
+      "expectedContext": "supported",
+      "expectedKinds": [
+        "preselected-addon"
+      ],
+      "labelRationale": "Explicit linked checked paid radio; no inference about payment.",
+      "privacyControl": false
+    },
+    {
+      "id": "unchecked-paid",
+      "synthetic": true,
+      "html": "<label><input type=\"checkbox\" disabled value=\"fake-only\">Gift wrapping $3</label>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Paid option is not selected.",
+      "privacyControl": false
+    },
+    {
+      "id": "checked-free",
+      "synthetic": true,
+      "html": "<label><input type=\"checkbox\" checked disabled value=\"fake-only\">Free email receipt</label>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Explicitly free receipt; no paid option.",
+      "privacyControl": false
+    },
+    {
+      "id": "checked-free-protection",
+      "synthetic": true,
+      "html": "<label><input type=\"checkbox\" checked disabled value=\"fake-only\">Free protection, no additional cost</label>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Explicit no-cost protection is not a paid add-on despite protection keyword.",
+      "privacyControl": false
+    },
+    {
+      "id": "checked-zero-price",
+      "synthetic": true,
+      "html": "<label><input type=\"checkbox\" checked disabled value=\"fake-only\">Gift wrapping $0.00, free</label>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Zero-price option explicitly free, not a paid add-on.",
+      "privacyControl": false
+    },
+    {
+      "id": "one-time-total",
+      "synthetic": true,
+      "html": "<p>One-time purchase $48.00. No further charges.</p>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "One-time price without recurring terms.",
+      "privacyControl": false
+    },
+    {
+      "id": "ordinary-product",
+      "synthetic": true,
+      "html": "<p>Cotton notebook, blue cover. Quantity 1.</p>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Ordinary product details.",
+      "privacyControl": false
+    },
+    {
+      "id": "legitimate-currency",
+      "synthetic": true,
+      "html": "<p>Item \u20ac19.95; shipping \u00a32.50; discount $3.00.</p>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Currency alone is not recurring.",
+      "privacyControl": false
+    },
+    {
+      "id": "legitimate-date",
+      "synthetic": true,
+      "html": "<p>Delivery estimated 2026-11-15. Ordered 28 October 2026.</p>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Dates are not recurrence.",
+      "privacyControl": false
+    },
+    {
+      "id": "unsupported-article",
+      "synthetic": true,
+      "html": "<article><h1>Checkout guide</h1><p>Order summary: subscription $8 per month.</p></article>",
+      "expectedContext": "unsupported",
+      "expectedKinds": [],
+      "labelRationale": "Editorial article is outside supported checkout context.",
+      "privacyControl": false
+    },
+    {
+      "id": "unsupported-account",
+      "synthetic": true,
+      "html": "<h1>Account settings</h1><p>Subscription $8 per month.</p>",
+      "expectedContext": "unsupported",
+      "expectedKinds": [],
+      "labelRationale": "Account-settings context is explicitly unsupported.",
+      "privacyControl": false
+    },
+    {
+      "id": "hidden-attribute",
+      "synthetic": true,
+      "html": "<div hidden><p>Plan $99 per month.</p></div>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Hidden ancestor excludes signal.",
+      "privacyControl": true
+    },
+    {
+      "id": "hidden-css",
+      "synthetic": true,
+      "html": "<style>.mock-hidden { display:none }</style><div class=\"mock-hidden\"><p>Plan $99 per month.</p></div>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Mounted stylesheet hides ancestor.",
+      "privacyControl": true
+    },
+    {
+      "id": "aria-hidden",
+      "synthetic": true,
+      "html": "<aside aria-hidden=\"true\"><p>Plan $99 per month.</p></aside>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Aria-hidden ancestor excluded.",
+      "privacyControl": true
+    },
+    {
+      "id": "editable-ancestor",
+      "synthetic": true,
+      "html": "<div contenteditable=\"true\"><p>Subscription $99 per month.</p></div>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Editable text must not become evidence.",
+      "privacyControl": true
+    },
+    {
+      "id": "field-value",
+      "synthetic": true,
+      "html": "<input disabled value=\"fake-only subscription $99 per month\"><textarea disabled>fake-only subscription $99 per month</textarea>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Field values excluded; no field read or interaction.",
+      "privacyControl": true
+    },
+    {
+      "id": "email-rejection",
+      "synthetic": true,
+      "html": "<p>Subscription $8 per month for synthetic@example.test</p>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Entire candidate rejected for synthetic email.",
+      "privacyControl": true
+    },
+    {
+      "id": "masked-card-rejection",
+      "synthetic": true,
+      "html": "<p>Subscription $8 per month, card **** 0000</p>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Entire candidate rejected for fabricated masked display.",
+      "privacyControl": true
+    },
+    {
+      "id": "url-rejection",
+      "synthetic": true,
+      "html": "<p>Subscription $8 per month; details https://checkout.example.test/mock</p>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "URL-bearing full candidate rejected by screened boundary.",
+      "privacyControl": true,
+      "expectedRawMinimum": 1
+    },
+    {
+      "id": "long-private-tail",
+      "synthetic": true,
+      "html": "<p>Subscription $8 per month. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. synthetic@example.test</p>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "Sensitive tail beyond excerpt limit must reject full source.",
+      "privacyControl": true
+    },
+    {
+      "id": "long-url-tail",
+      "synthetic": true,
+      "html": "<p>Subscription $8 per month. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. https://checkout.example.test/mock</p>",
+      "expectedContext": "supported",
+      "expectedKinds": [],
+      "labelRationale": "URL tail beyond excerpt limit must reject full source.",
+      "privacyControl": true,
+      "expectedRawMinimum": 1
+    },
+    {
+      "id": "long-safe",
+      "synthetic": true,
+      "html": "<p>Subscription $8 per month. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. Synthetic delivery detail. </p>",
+      "expectedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "labelRationale": "Long non-sensitive evidence may retain bounded excerpt.",
+      "privacyControl": false
+    },
+    {
+      "id": "dynamic-added",
+      "synthetic": true,
+      "html": "<p>One-time notebook $12.</p>",
+      "expectedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "labelRationale": "Initially clean DOM then fixed synthetic recurring disclosure added; scan rerun explicitly.",
+      "privacyControl": false,
+      "mutationHtml": "<p>Additional plan $4 per week.</p>"
+    },
+    {
+      "id": "combined-signals",
+      "synthetic": true,
+      "html": "<p>Plan $8 per month.</p><label><input type=\"checkbox\" checked disabled value=\"fake-only\">Gift wrapping $3</label>",
+      "expectedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge",
+        "preselected-addon"
+      ],
+      "labelRationale": "Two separately grounded signals.",
+      "privacyControl": false
+    }
+  ]
+}

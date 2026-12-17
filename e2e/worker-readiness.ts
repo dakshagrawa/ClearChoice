@@ -3,7 +3,8 @@ import type { BrowserContext, Page, Worker } from 'playwright/test';
 // Transport readiness only. An untrusted tab's rejection does not establish that
 // application stores initialized successfully; genuine popup callers own that check.
 export async function waitForPackagedWorker(context: BrowserContext, extensionId: string, timeoutMs = 10_000): Promise<Worker> {
-  const diagnostics = { phase: 'setup', targetCreated: false, workerEvents: 0, exactWorker: false, workerLoaded: false, transport: 'pending', wakeClosed: false };
+  const diagnostics = { phase: 'setup', targetCreated: false, workerEvents: 0, exactWorker: false, workerLoaded: false, workerEvaluation: 'pending', transport: 'pending', wakeClosed: false,
+    workerPredicates: { runtimeidMatches: false, getManifestAPI: false, sendMessageAPI: false, storageAPI: false, backgroundMatches: false } };
   const failure = (reason: string) => Error(`Packaged worker readiness failed: ${JSON.stringify({ reason, ...diagnostics })}`);
   if (!/^[a-p]{32}$/.test(extensionId) || !Number.isFinite(timeoutMs) || timeoutMs <= 0) throw failure('invalid-input');
   const deadline = Date.now() + timeoutMs;
@@ -47,13 +48,27 @@ export async function waitForPackagedWorker(context: BrowserContext, extensionId
     diagnostics.phase = 'handshake';
     const loaded = bounded(selected).then(async worker => {
       if (!worker) throw failure('cancelled');
-      const valid = await bounded(worker.evaluate(expectedId => {
-        const background = typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.().background;
-        return typeof chrome !== 'undefined' && chrome.runtime?.id === expectedId
-        && typeof chrome.runtime.getManifest === 'function'
-        && typeof chrome.runtime.sendMessage === 'function'
-        && !!background && 'service_worker' in background && background.service_worker === 'worker.js';
-      }, extensionId));
+      const predicates = await bounded(worker.evaluate(expectedId => {
+        const runtime = typeof chrome !== 'undefined' ? chrome.runtime : undefined;
+        const getManifestAPI = typeof runtime?.getManifest === 'function';
+        const background = getManifestAPI ? runtime.getManifest().background : undefined;
+        return {
+          runtimeidMatches: runtime?.id === expectedId,
+          getManifestAPI,
+          sendMessageAPI: typeof runtime?.sendMessage === 'function',
+          storageAPI: typeof chrome !== 'undefined' && typeof chrome.storage?.local?.get === 'function',
+          backgroundMatches: !!background && 'service_worker' in background && background.service_worker === 'worker.js',
+        };
+      }, extensionId).catch(() => {
+        diagnostics.workerEvaluation = 'rejected';
+        throw failure('worker-evaluation');
+      }));
+      // Copy only fixed boolean fields, never arbitrary worker data or API errors.
+      for (const key of Object.keys(diagnostics.workerPredicates) as (keyof typeof diagnostics.workerPredicates)[]) {
+        diagnostics.workerPredicates[key] = predicates?.[key] === true;
+      }
+      const valid = Object.values(diagnostics.workerPredicates).every(value => value === true);
+      diagnostics.workerEvaluation = valid ? 'ready' : 'invalid-api';
       if (!valid) throw failure('worker-api');
       diagnostics.workerLoaded = true;
       return worker;

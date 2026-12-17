@@ -21,7 +21,7 @@ test('site A automatic positive integrity across native popup closure (NOT human
     // Replay the preceding manual fixture stages with synthetic native input.
     let prior = await runtime.popup();
     await prior.click('[data-action="analyze"]');
-    await prior.wait(`document.querySelector('main > [role="status"]').textContent === 'No matching signals found on this page.'`);
+    await prior.wait(`document.querySelector('main > [role="status"]').textContent === 'No matching signals in inspected content. This is not a safety guarantee.'`);
     await prior.close();
     runtime.page = await runtime.context.newPage();
     await runtime.page.goto(runtime.a + '/checkout/dynamic-beta#checkout');

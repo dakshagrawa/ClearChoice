@@ -3,6 +3,7 @@ import ts from 'typescript';
 import { expect, test, type CDPSession } from 'playwright/test';
 import { readFile } from 'node:fs/promises';
 import { PackagedRuntime } from './packaged-runtime';
+import { siteAuthority } from './consent-authority';
 
 // Only debugger scheduling and read-only lexical observations. No Chrome API,
 // authorization, message, response, application registry or receipt replacements.
@@ -101,9 +102,7 @@ test('packaged in-flight real challenge is vetoed by native-popup revoke before 
       // disable() deliberately awaits content cleanup. While content is paused,
       // verify the actual worker persisted generation 2 and unregistered scripts;
       // resume to let cleanup and the popup's original response complete.
-      await expect.poll(async () => (await runtime.storage()).grantState).toEqual({
-        version: 1, sites: { [runtime.a]: { enabled: false, generation: 2 } },
-      });
+      await expect.poll(async () => (await runtime.storage()).grantState).toEqual(siteAuthority(runtime.a, false));
       await expect.poll(async () => (await runtime.permissions()).scripts).toEqual([]);
       await probe.session.send('Debugger.removeBreakpoint', { breakpointId: challenge.breakpointId });
       await probe.session.send('Debugger.resume');

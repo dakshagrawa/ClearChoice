@@ -246,7 +246,7 @@ async function keyboardReview(popup: Popup, theme: string, state: string) {
 }
 
 async function keyboardDisclosure(popup: Popup, theme: string) {
-  const summary = '.site-detection details > summary';
+  const summary = '[aria-label="Site detection"] details > summary';
   const reachSummary = async () => {
     const count = await popup.evaluate<number>(`document.querySelectorAll('button,select,input,textarea,a[href],summary').length`);
     for (let step = 0; step <= count; step++) {
@@ -256,7 +256,7 @@ async function keyboardDisclosure(popup: Popup, theme: string) {
     throw Error('Site detection disclosure unreachable via native keyboard traversal');
   };
   const checkState = async (open: boolean) => {
-    expect(await popup.evaluate(`document.querySelector('.site-detection details').open`)).toBe(open);
+    expect(await popup.evaluate(`document.querySelector('[aria-label="Site detection"] details').open`)).toBe(open);
     expect(await popup.evaluate(`document.activeElement.matches('${summary}')`), 'Enter retains disclosure focus').toBe(true);
     const result = await popup.evaluate<Measures>(measurements);
     expect(result.focus?.name).toBe('About site detection');
@@ -272,7 +272,7 @@ async function keyboardDisclosure(popup: Popup, theme: string) {
       nativeParagraph: boolean | null; nativeNested: boolean | null; nativeSummary: boolean | null;
     }>(`(() => {
       const visible = ${visibilityPredicate};
-      const details = document.querySelector('.site-detection details');
+      const details = document.querySelector('[aria-label="Site detection"] details');
       const paragraph = details.querySelector(':scope > p');
       const summary = details.querySelector(':scope > summary');
       // Wrap existing text without adding controls or changing its styling.

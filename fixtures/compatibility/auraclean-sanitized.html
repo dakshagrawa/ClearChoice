@@ -1,0 +1,248 @@
+<!-- Offline structural fixture derived from supplied educational mock; scripts, remote resources, handlers, paths and input placeholders/values removed. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AuraClean Pro - Secure Checkout</title>
+    
+    
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        @keyframes pulse-slow {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.95; transform: scale(1.01); }
+        }
+        .pulse-btn {
+            animation: pulse-slow 2s infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col">
+
+    <!-- URGENCY BANNER (Dark Pattern: False Scarcity & Countdown) -->
+    <div class="bg-red-600 text-white text-center py-2 px-4 text-sm font-bold tracking-wide flex items-center justify-center gap-2 shadow-inner">
+        <span>⚠️ HIGH DEMAND: Your cart is reserved for</span>
+        <span id="countdown" class="bg-black/30 px-2 py-0.5 rounded font-mono text-amber-300">04:59</span>
+        <span>minutes! Complete your order before inventory releases.</span>
+    </div>
+
+    <!-- HEADER -->
+    <header class="bg-slate-800 border-b border-slate-700 py-4 px-6 flex justify-between items-center">
+        <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center font-bold text-slate-900">🔒</div>
+            <span class="font-extrabold text-lg tracking-tight">SECURE <span class="text-emerald-400">CHECKOUT</span> 256-BIT SSL</span>
+        </div>
+        <div class="text-xs text-slate-400 hidden sm:block">
+            Verified Merchant ID: #99824-X • 100% Satisfaction Guarantee*
+        </div>
+    </header>
+
+    <!-- MAIN CONTENT CONTAINER -->
+    <main class="flex-1 max-w-6xl w-full mx-auto p-4 md:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
+        
+        <!-- LEFT COLUMN: Order Summary & Hidden Traps -->
+        <div class="lg:col-span-5 space-y-6">
+            
+            <!-- Product Card -->
+            <div class="bg-slate-800/80 border border-slate-700 rounded-2xl p-5 shadow-xl">
+                <div class="flex gap-4 items-center">
+                    <img alt="Product" class="w-20 h-20 rounded-xl object-cover border border-slate-600">
+                    <div>
+                        <span class="text-xs bg-amber-500/20 text-amber-300 font-semibold px-2 py-0.5 rounded">Flash Deal (-80%)</span>
+                        <h2 class="font-bold text-lg mt-1">AuraClean Pro Sonic Skin Scrubber Bundle</h2>
+                        <p class="text-sm text-slate-400">Includes: Device, 3x Serum Vials, Travel Case</p>
+                    </div>
+                </div>
+
+                <!-- Price Breakdown with Drip Pricing (Dark Pattern) -->
+                <div class="mt-6 pt-4 border-t border-slate-700 space-y-2 text-sm">
+                    <div class="flex justify-between text-slate-300">
+                        <span>Item Subtotal</span>
+                        <span class="line-through text-slate-500">$249.99</span>
+                        <span class="font-semibold text-white">$49.00</span>
+                    </div>
+                    <!-- Hidden Fees revealed here -->
+                    <div class="flex justify-between text-slate-300">
+                        <span class="flex items-center gap-1">Express Priority Handling <span class="text-xs text-slate-500" title="Mandatory warehouse fee">ℹ️</span></span>
+                        <span>$7.50</span>
+                    </div>
+                    <div class="flex justify-between text-slate-300">
+                        <span>Eco-Packaging & Regulatory Surcharge</span>
+                        <span>$4.99</span>
+                    </div>
+                    <div class="flex justify-between text-slate-300">
+                        <span>Secure SSL Transmission Fee</span>
+                        <span>$2.99</span>
+                    </div>
+                    <div class="flex justify-between text-slate-300">
+                        <span>VIP Club Trial (First 14 days free, then $29.99/mo)</span>
+                        <span class="text-emerald-400 font-semibold">$0.00</span>
+                    </div>
+                    <div class="flex justify-between pt-3 border-t border-slate-700 font-bold text-lg text-emerald-400">
+                        <span>Total Due Today:</span>
+                        <span id="total-display">$64.48</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Dark Pattern: Roach Motel / Pre-checked Add-on -->
+            <div class="bg-slate-800/90 border-2 border-emerald-500/50 rounded-2xl p-5 shadow-xl relative overflow-hidden">
+                <div class="absolute top-0 right-0 bg-emerald-500 text-slate-900 text-[10px] font-black px-3 py-1 rounded-bl-lg uppercase tracking-wider">
+                    Recommended Add-On
+                </div>
+                <div class="flex items-start gap-3 mt-2">
+                    <!-- Pre-checked by default -->
+                    <input type="checkbox" id="vip-addon" checked class="mt-1 w-5 h-5 accent-emerald-500 rounded cursor-pointer">
+                    <div>
+                        <label for="vip-addon" class="font-bold text-sm text-white cursor-pointer select-none">
+                            Add "AuraCare Lifetime Extended Warranty & VIP Concierge"
+                        </label>
+                        <p class="text-xs text-slate-400 mt-1">
+                            Billed at <span class="text-white font-semibold">$19.99/month</span> after a 7-day risk-free trial. 
+                            <span class="text-slate-500 block mt-0.5 text-[11px]">(By keeping this checked, you authorize recurring monthly charges until you cancel via our 45-minute phone queue or write a certified letter to our P.O. Box).</span>
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Social Proof Counter -->
+            <div class="text-xs text-slate-400 text-center flex items-center justify-center gap-2 bg-slate-800/40 p-3 rounded-xl border border-slate-800">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span><strong class="text-slate-200">42 people</strong> are currently checking out with this item.</span>
+            </div>
+        </div>
+
+        <!-- RIGHT COLUMN: Billing Form & Deceptive Buttons -->
+        <div class="lg:col-span-7 bg-slate-800/80 border border-slate-700 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
+            <form id="checkout-form" class="space-y-5">
+                <div>
+                    <h3 class="text-lg font-bold text-white mb-1">Contact Information</h3>
+                    <p class="text-xs text-slate-400">Where should we send your tracking receipt and digital bonus guides?</p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">First Name</label>
+                        <input type="text" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Last Name</label>
+                        <input type="text" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-emerald-500">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Email Address</label>
+                    <input type="email" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-emerald-500">
+                </div>
+
+                <div class="pt-2">
+                    <h3 class="text-lg font-bold text-white mb-1">Payment Details</h3>
+                    <p class="text-xs text-slate-400">All transactions are encrypted and secure.</p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Card Number</label>
+                    <div class="relative">
+                        <input type="text" required maxlength="19" class="w-full bg-slate-900 border border-slate-700 rounded-lg pl-3 pr-10 py-2 text-sm text-slate-100 focus:outline-none focus:border-emerald-500 font-mono">
+                        <span class="absolute right-3 top-2.5 text-xs font-bold text-emerald-400">VISA</span>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Expiration Date</label>
+                        <input type="text" required maxlength="5" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-emerald-500 font-mono">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">CVV / Security Code</label>
+                        <input type="password" required maxlength="4" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-emerald-500 font-mono">
+                    </div>
+                </div>
+
+                <!-- Terms and Conditions microprint -->
+                <div class="text-[11px] text-slate-500 leading-relaxed pt-2">
+                    By clicking the button below, you agree to our <a class="underline text-slate-400">Terms of Service</a>, <a class="underline text-slate-400">Privacy Policy</a>, and automatic monthly recurring charges of $19.99 for the VIP Concierge club unless cancelled prior to trial expiration.
+                </div>
+
+                <!-- DARK PATTERN BUTTON LAYOUT: Confusing hierarchy / disguised decline -->
+                <div class="pt-4 space-y-3">
+                    <!-- Primary Opt-in: Giant, bright, pulsating button -->
+                    <button type="submit" class="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold py-4 px-6 rounded-xl shadow-lg shadow-emerald-500/20 text-center pulse-btn transition transform active:scale-95 cursor-pointer flex flex-col items-center justify-center">
+                        <span class="text-base uppercase tracking-wider">🔒 COMPLETE SECURE ORDER ($64.48)</span>
+                        <span class="text-xs font-semibold text-slate-900/80 mt-0.5">Click to claim free bonus gifts & activate instant shipping</span>
+                    </button>
+
+                    <!-- Decline Option: Hidden / Deceptive styling (Looks like non-interactive unclickable micro text) -->
+                    <div class="text-center pt-2">
+                        <span class="text-[11px] text-slate-600 select-none cursor-default tracking-tight">
+                            No thanks, I decline this discount offer, forfeit my free gifts, and accept full price <span class="text-slate-700">|</span> <a class="text-slate-600 underline hover:text-slate-500">Decline and exit</a>
+                        </span>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="bg-slate-950 text-slate-500 text-center py-6 px-4 text-xs mt-auto border-t border-slate-800">
+        <p>© 2026 AuraClean Technologies Inc. All rights reserved. For educational testing purposes only.</p>
+        <p class="mt-1">Disclaimer: This is a simulated dark pattern checkout page demonstrating deceptive UX practices.</p>
+    </footer>
+
+    <!-- LIVE PURCHASE TOAST NOTIFICATION (Dark Pattern: Social Proof Manipulation) -->
+    <div id="toast" class="fixed bottom-5 left-5 bg-slate-800 border border-slate-700 text-slate-200 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 transform translate-y-24 opacity-0 transition-all duration-500 z-50 max-w-sm">
+        <div class="w-10 h-10 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-sm shrink-0">
+            🛍️
+        </div>
+        <div class="text-xs">
+            <p id="toast-title" class="font-bold text-white">Jessica L. from Miami, FL</p>
+            <p id="toast-body" class="text-slate-400">Just purchased AuraClean Pro + VIP Bundle (14 secs ago)</p>
+        </div>
+    </div>
+
+    <!-- EDUCATIONAL MODAL (Shown when order is submitted) -->
+    <div id="educational-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-xl font-extrabold text-emerald-400 flex items-center gap-2">
+                    🧪 Dark Pattern Analysis Report
+                </h3>
+                <button class="text-slate-400 hover:text-white font-bold text-lg">✕</button>
+            </div>
+            <p class="text-sm text-slate-300">
+                You just interacted with a classic deceptive checkout flow! Here are the <strong>dark patterns</strong> embedded in this page:
+            </p>
+            <ul class="text-xs space-y-2 text-slate-300 bg-slate-800/80 p-4 rounded-xl border border-slate-700">
+                <li class="flex items-start gap-2">
+                    <span class="text-red-400 font-bold">1.</span>
+                    <div><strong>Urgency Timer:</strong> Creates false scarcity and panic to rush purchasing decisions.</div>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="text-red-400 font-bold">2.</span>
+                    <div><strong>Roach Motel / Negative Option:</strong> The VIP subscription box is pre-checked by default, relying on user inertia.</div>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="text-red-400 font-bold">3.</span>
+                    <div><strong>Drip Pricing:</strong> Hidden handling and compliance fees are revealed incrementally instead of upfront.</div>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="text-red-400 font-bold">4.</span>
+                    <div><strong>Misdirection & Visual Interference:</strong> The primary opt-in button is massive and glowing, while the decline option is rendered as tiny, low-contrast text.</div>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="text-red-400 font-bold">5.</span>
+                    <div><strong>Fake Social Proof:</strong> Pop-up toasts fabricate recent purchases to induce FOMO.</div>
+                </li>
+            </ul>
+            <button class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl transition cursor-pointer text-sm">
+                Got it, close simulator
+            </button>
+        </div>
+    </div>
+
+    <!-- JAVASCRIPT LOGIC -->
+    
+</body>
+</html>

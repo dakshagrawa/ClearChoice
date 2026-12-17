@@ -8,8 +8,8 @@ import { readCandidateVersionMapping } from '../scripts/release-artifact.mjs';
 
 const verifier = resolve(process.cwd(), 'scripts/verify-package.mjs');
 const repositoryRoot = process.cwd();
-const candidatePackageVersion = '1.1.0-tester.2';
-const candidateChromeVersion = '1.1.0';
+const candidatePackageVersion = '1.1.1-beta.1';
+const candidateChromeVersion = '1.1.1';
 const candidateArchive = `ClearChoice-v${candidatePackageVersion}-unpacked.zip`;
 
 const safeManifest = {

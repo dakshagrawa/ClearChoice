@@ -18,7 +18,7 @@ test('actual manual dynamic fixture: native built Analyze renders reachable Dism
     await runtime.page.goto(runtime.a + '/checkout/clean');
     let popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
-    await popup.wait(`document.querySelector('main > [role="status"]').textContent === 'No matching signals found on this page.'`);
+    await popup.wait(`document.querySelector('main > [role="status"]').textContent === 'No matching signals in inspected content. This is not a safety guarantee.'`);
     await popup.close();
     runtime.page = await runtime.context.newPage();
     await runtime.page.goto(runtime.a + '/checkout/dynamic-beta#checkout');

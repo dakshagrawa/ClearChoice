@@ -3,9 +3,20 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from 'vitest';
+import { isGrantOrigin } from '../src/shared/storage';
+
+test('current fixture guide matches localhost and loopback automatic eligibility without claiming native consent', () => {
+  const guide = readFileSync(resolve(import.meta.dirname, '../docs/tester-beta-guide.md'), 'utf8');
+  for (const origin of ['http://localhost:4173', 'http://127.0.0.1:4173', 'http://[::1]:4173']) expect(isGrantOrigin(origin)).toBe(true);
+  expect(guide).toMatch(/Enable detection for this site\*\* approves the exact HTTP\(S\) origin, including its port/i);
+  expect(guide).toMatch(/Permission presence or a missing new prompt is not proof of fresh human consent/i);
+  expect(guide).not.toMatch(/loopback IPs and localhost do not qualify|Enable detection for this site.{0,40}intentionally unavailable/);
+});
 
 const root = resolve(import.meta.dirname, '..');
 const read = (path) => readFileSync(resolve(root, path), 'utf8');
+// Historical beta evidence stays intact, but cannot satisfy a current contract.
+const readCurrent = (path) => read(path).split('## Historical baseline, not current instructions')[0];
 
 const currentCandidateDocuments = ['README.md', 'PRIVACY.md', 'docs/architecture.md', 'docs/beta-scope.md', 'docs/threat-model.md', 'docs/beta-release-checklist.md'];
 
@@ -18,23 +29,59 @@ const officialChromeReferences = [
 
 test('current production candidate documents exact opt-in permissions and screened local persistence', () => {
   for (const path of currentCandidateDocuments) {
-    const document = read(path);
-    for (const term of ['1.0.0-rc.3', 'https://*/*', 'activeTab', 'Needs review', '30']) expect(document).toContain(term);
-    expect(document).toMatch(/exact HTTPS origin/i);
+    const document = readCurrent(path);
+    for (const term of ['1.1.1-beta.1', 'http://*/*', 'https://*/*', 'activeTab', 'Needs review', '30']) expect(document).toContain(term);
+    expect(document).toMatch(/exact HTTP\(S\) origin/i);
     expect(document).toMatch(/no telemetry, accounts, or uploads/i);
     expect(document).toMatch(/never automatically confirms/i);
-    expect(document).toMatch(/unreleased.*production release candidate.*not release-ready/i);
+    expect(document).toMatch(/unreleased.*internal tester candidate.*not release-ready/i);
     expect(document).toMatch(/advisory-only/);
     expect(document).toMatch(/false positives and false negatives/);
     expect(document).not.toMatch(/does not automatically scan pages|popup receives only typed status|no automatic page scanning/i);
   }
 });
 
+test('current permission and onboarding boundaries remain explicit', () => {
+  for (const path of currentCandidateDocuments) {
+    const document = readCurrent(path);
+    expect(document).toContain('Allow website access once');
+    expect(document).toMatch(/once means setup, not temporary/i);
+    expect(document).toMatch(/does not approve current or future sites/i);
+    expect(document).toMatch(/disabled.*access remains/i);
+    expect(document).toMatch(/global off[^.]*future.site[^.]*exclusions[^.]*(wired|implemented)/i);
+    expect(document).toMatch(/file analysis[^.]*(approval|permission)/i);
+    expect(document).toMatch(/human native Allow\/Deny consent remain PENDING/i);
+    expect(document).toMatch(/migration.*PENDING/i);
+    expect(document).toMatch(/ChromeOS.*PENDING/i);
+  }
+});
+
+test('tester handoff requires the unique identity and does not manufacture acceptance', () => {
+  const guide = read('docs/tester-beta-guide.md');
+  const feedback = read('docs/tester-beta-feedback.md');
+  for (const document of [guide, feedback]) {
+    expect(document).toMatch(/mock/i);
+    expect(document).toMatch(/ChromeOS/);
+    expect(document).toMatch(/migration/i);
+    expect(document).toMatch(/rollback/i);
+  }
+  expect(guide).toMatch(/matching manifest\/version and SHA-256 receipt/i);
+  expect(guide).toMatch(/does not announce a new ZIP, version, hash, release qualification or passing human\/native consent/i);
+  expect(guide).toMatch(/once.*means setup, not temporary access/i);
+  expect(guide).toMatch(/does not approve sites or future sites/i);
+  expect(guide).toMatch(/migration and rollback remain pending/i);
+  expect(feedback).toContain('1.1.1-beta.1');
+  expect(feedback).toContain('1.1.1');
+  expect(feedback).toMatch(/do not guess hashes or verification results/i);
+});
+
 test('transport, worker-owned records and popup DTOs have distinct responsibilities', () => {
   for (const path of currentCandidateDocuments) {
-    const document = read(path);
-    expect(document).toMatch(/transport[^.]*screened excerpt[^.]*kind[^.]*reason[^.]*opaque fingerprint[^.]*occurrence ordinal/i);
+    const document = readCurrent(path);
+    expect(document).toMatch(/live finding transport is v3[^.]*kind[^.]*reason[^.]*screenedExcerpt[^.]*(without|no) hash or ordinal/i);
     expect(document).toMatch(/version[^.]*request[^.]*authorization metadata/i);
+    expect(document).toMatch(/file-message wrapper v2[^.]*strict legacy v2 validation\/compatibility/i);
+    expect(document).toMatch(/worker computes genuine SHA-256[^.]*ordinals[^.]*before serialized store reads and writes/i);
     expect(document).toMatch(/worker derives[^.]*canonical origin[^.]*validated sender context/i);
     expect(document).toMatch(/worker owns[^.]*IDs[^.]*timestamps[^.]*review status/i);
     expect(document).toMatch(/popup[^.]*screened record fields[^.]*without[^.]*fingerprint[^.]*ordinal/i);
@@ -46,7 +93,7 @@ test('transport, worker-owned records and popup DTOs have distinct responsibilit
 
 test('automatic and manual authorization differ and receipts replay without another write', () => {
   for (const path of ['docs/architecture.md', 'docs/threat-model.md']) {
-    const document = read(path);
+    const document = readCurrent(path);
     expect(document).toMatch(/automatic submissions[^.]*grant generation[^.]*live optional permission[^.]*document challenge/i);
     expect(document).toMatch(/manual submissions[^.]*nonce[^.]*document[^.]*origin[^.]*active-tab authorization/i);
     expect(document).toMatch(/matching[^.]*same `requestId`[^.]*replays[^.]*prior outcome[^.]*without[^.]*write[^.]*timestamp update/i);
@@ -57,7 +104,7 @@ test('automatic and manual authorization differ and receipts replay without anot
 
 test('current control labels and explicit subscription confirmation match the popup', () => {
   for (const path of currentCandidateDocuments) {
-    const document = read(path);
+    const document = readCurrent(path);
     for (const label of ['**Analyze**', '**Enable detection for this site**', '**Review as subscription**', '**Save subscription**', '**Mark reviewed**']) expect(document).toContain(label);
     expect(document).toMatch(/Review as subscription\*\* opens a draft/i);
     expect(document).toMatch(/Save subscription\*\* explicitly confirms[^.]*creates[^.]*local subscription/i);
@@ -68,8 +115,9 @@ test('current control labels and explicit subscription confirmation match the po
 
 test('privacy documents retention, subscriptions and user-initiated guide navigation', () => {
   const privacy = read('PRIVACY.md');
-  for (const term of ['500', '7/30/90/Never', 'latestSeen', 'UTC', 'confirmed subscriptions', 'until you delete', 'screened excerpt', 'canonical origin', 'merchant', 'currency', 'cadence', 'notes', 'second HTTPS anchor click', 'Netflix', 'Spotify']) expect(privacy).toContain(term);
+  for (const term of ['500', '7/30/90/Never', 'latestSeen', 'UTC', 'confirmed subscriptions', 'until you delete', 'canonical origin', 'merchant', 'currency', 'cadence', 'notes', 'second HTTPS anchor click', 'Netflix', 'Spotify']) expect(privacy).toContain(term);
   expect(privacy).toMatch(/sensitive-looking static.*discarded whole/i);
+  expect(privacy).toMatch(/v3 screened candidates/i);
   expect(privacy).toMatch(/no raw URL paths, queries, selectors, HTML, or form values/i);
   expect(privacy).toMatch(/deleting.*local.*does not cancel billing/i);
 });
@@ -112,11 +160,11 @@ test('tester protocol limits voluntary sanitized external feedback', () => {
   const protocol = read('docs/beta-test-protocol.md');
   const template = read('docs/beta-feedback-template.md');
 
-  expect(protocol).toMatch(/mock-only human QA protocol/i);
-  expect(protocol).toMatch(/only the disposable Chromium profile and mock pages/i);
-  expect(protocol).toMatch(/Never use your personal profile, real checkout, purchase, payment, cancellation or account page/i);
-  expect(protocol).toMatch(/no complete human QA pass is available/i);
-  expect(protocol).toMatch(/must not.*seed permissions to imitate consent/i);
+  expect(protocol).toMatch(/not a completed human\/native acceptance record/i);
+  expect(protocol).toMatch(/Test owned synthetic fixtures only/i);
+  expect(protocol).toMatch(/Chrome permission alone must not authorize app scanning/i);
+  expect(protocol).toMatch(/genuine observed consent\/denial/i);
+  expect(protocol).toMatch(/human\/rollback gates remain pending/i);
   expect(template).toMatch(/voluntary and external/i);
   expect(template).toMatch(/no feedback collection by the extension/i);
 

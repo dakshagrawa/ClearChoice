@@ -1,58 +1,43 @@
-# ClearChoice tester beta: 1.0.0-rc.3
+---
+meta:
+  contentType: How-to
+---
 
-This candidate is for Chrome beta testing, not a stable release or a published store extension. Testers supply the human testing phase; no human pass or stable-production approval is claimed. Notices are advisory: false positives and false negatives are possible. A finding is not a confirmed subscription or a legal, safety, compliance, or deceptive-site conclusion.
+# Try the supplied ClearChoice candidate locally
 
-## Install and remove
+Use the runtime archive or unpacked folder supplied for this specific handoff, with its matching manifest/version and SHA-256 receipt. This guide does not announce a new ZIP, version, hash, release qualification or passing human/native consent. ChromeOS, native extension capability, update/rollback and human acceptance still require candidate-specific evidence. Test only owned synthetic checkouts.
 
-1. Use the supplied runtime extension ZIP and accompanying candidate receipt. The intended handoff includes `verification.json` and `SHA256SUMS`; use those supplied files to identify the actual candidate and its verification results. This guide supplies no hashes or passing results. If those files are missing or disagree with the download, ask the person who supplied it to resolve the identity before testing.
-2. Extract the runtime ZIP. Its root contains `manifest.json` and emitted runtime assets.
-3. Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select the extracted folder containing `manifest.json`. Follow your organization's browser policies; if loading is blocked, stop and report that limitation.
-4. Confirm the extension card is **ClearChoice**, then open it from Chrome's extensions menu. This candidate's extracted `manifest.json` has numeric `version` **1.0.0** and display `version_name` **1.0.0-rc.3**; compare those with the supplied receipt. A numeric Chrome version of 1.0.0 is expected, not a stable-approval claim. The popup itself need not display the candidate version. No Node, npm install, source checkout, or build is needed to install or use the extension.
+## First run
 
-To uninstall, open `chrome://extensions`, choose ClearChoice → **Remove**, and confirm. Chrome removes the extension's local stored data on removal; delete the extracted files and downloaded ZIPs separately if no longer wanted. While keeping the extension installed, delete unwanted history records and confirmed subscriptions through their respective controls. History deletion or expiry does not delete confirmed subscriptions. Removing a stored record, the extension, or its files **does not cancel actual billing**.
+1. Compare the supplied archive's SHA-256 with the supplied receipt before extracting. Check the manifest/version inside the extracted runtime against that same receipt. Ask for the matching files if anything differs; do not rebuild a QA artifact yourself or substitute a historical download.
+2. Extract to a stable local folder. The selected load root must contain `manifest.json` directly, rather than another enclosing archive folder. In Chrome open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select that root. Pin ClearChoice through Chrome's Extensions menu.
+3. Use the separately supplied standalone fixture folder containing `checkout.html`, `clean.html` and `server.py`. No repository, Node installation or extension build is needed. Either open the owned HTML files locally, or optionally run `python3 server.py` from that fixture folder and visit `http://127.0.0.1:8765/checkout` and `/clean`. The optional server has fixed loopback routes; it does not serve arbitrary files. Keep the terminal open, then stop it with Ctrl+C.
+4. For local HTML only, enable Chrome's **Allow access to file URLs** toggle on the extension card when the supplied test calls for it. Then open ClearChoice and use its explicit file Analyze/approval flow for the current document. The Chrome toggle is browser capability, not application consent. File scanning is never automatic.
+5. On the intended mock page, open the toolbar popup and choose the one **Analyze** action. Positive web results appear on the page; zero-result web analysis leaves no empty findings panel. File analysis instead displays a document-only status card, including its explicit “No matching signals in inspected content” message when the result is empty; file findings are not saved. Check the separate found/saved/page-only counts. Counts describe accepted signals, including multiple signals grouped under one proven selected offer; UI group count is not finding count. Zero is not a safety guarantee.
+6. Expand each excerpt. A row marked **Page-only observation — not saved** is temporary. **Show on page** intentionally scrolls and outlines its original accepted source without changing controls or submitting anything. If the source changed, became invisible or cannot be proven, expect **Source unavailable**. Collapse/Open and Dismiss should be usable by keyboard. Page-only dismissal is local to that document.
 
-## Optional local mock fixtures
+All file findings are document-only and not saved, including otherwise legacy-compatible findings. On web pages, only legacy-compatible recurring-charge and preselected-paid-option findings can enter unconfirmed local review history. Cancellation conditions, disclosed fees, visible deadlines/countdowns and measured choice-size differences are always page-only. A notice is not proof of a subscription or wrongdoing. Nothing cancels billing.
 
-The separate `ClearChoice-tester-fixtures.zip` supplies local mock pages without the extension source or dependencies. The extracted pack's server was exercised on Node 24.21.0: all seven routes returned their exact fixture files, invalid routes/methods were rejected, and the owned server stopped cleanly. This verifies the fixture pack, not extension behavior or Chrome consent. Installation of ClearChoice itself does not require this pack or Node.
+## Optional automatic detection and separate approvals
 
-When supplied, extract the pack. It should contain a root folder `ClearChoice-tester-fixtures/`, with `scripts/serve-fixtures.mjs` and seven HTML files under `fixtures/`. For this optional server only, use Node **24**. In a terminal, change into that extracted root (adjust the location to where you extracted it), then run:
+Chrome website access and ClearChoice application consent are separate. Manual Analyze needs temporary active-tab access, not automatic opt-in, and still respects Global Off and exclusions. **Enable detection for this site** approves the exact HTTP(S) origin, including its port. Inspect any native Chrome access prompt and deny it if unintended. Permission presence or a missing new prompt is not proof of fresh human consent.
 
-```sh
-cd /path/to/ClearChoice-tester-fixtures
-node scripts/serve-fixtures.mjs
-```
+**Allow website access once** is optional broad browser capability; “once” means setup, not temporary access. It does not approve sites or future sites in ClearChoice. **Approve future sites automatically** requires a separate explicit choice; the default asks per site. Global Off and exclusions block analysis. Per-site Disable/revoke removes the app grant; Chrome may retain broader website access, which can be removed in Chrome settings. Do not bypass managed policy or grant broader access to force a test to pass.
 
-No package install or build is needed. The server binds only `127.0.0.1`; with no `PORT` override its port is **4173**. Open these exact addresses in Chrome:
+## Advanced acceptance, kept separate from first run
 
-| Fixture identifier | URL | Manual check |
-| --- | --- | --- |
-| clean | http://127.0.0.1:4173/checkout/clean | Zero findings |
-| recurring | http://127.0.0.1:4173/checkout/recurring | Positive recurring notice |
-| addon | http://127.0.0.1:4173/checkout/addon | Positive paid-add-on notice |
-| mixed | http://127.0.0.1:4173/checkout/mixed | Combined notices |
-| dynamic-beta | http://127.0.0.1:4173/checkout/dynamic-beta | Re-analyze after mock content changes |
-| marketing-article | http://127.0.0.1:4173/unsupported/marketing-article | Unsupported page |
-| account-settings | http://127.0.0.1:4173/unsupported/account-settings | Unsupported page |
+Use supplied mock scenarios to check dynamic changes, separate selected offers, multiple excerpts for one proven offer, page-only/saved mixtures, source staleness, popup closure, navigation, Off/revoke cleanup, keyboard/focus, light/dark and narrow layouts. Report unsupported cases rather than forcing detection. Rich or ambiguous offers, offscreen or unknown glyph paint, sensitive contexts and non-English pages may abstain. Frames and shadow-root content are not inspected. These limits and false positives/negatives remain; synthetic results do not certify general recognition.
 
-Stop the server with **Ctrl+C** in its terminal. If it cannot start, report the sanitized error category; do not change browser policies or use a live checkout as a substitute.
+Retained history is unconfirmed observation history. **Review as subscription** opens a draft only from an eligible retained finding; **Save subscription** is an explicit local confirmation. Mark reviewed, saving/deleting records, or removing the extension never changes actual billing. Use only synthetic records and never enter account/payment details.
 
-Local HTTP/localhost fixtures allow manual **Analyze**, but **Enable detection for this site** is intentionally unavailable. Automatic opt-in needs a valid HTTPS hostname; loopback IPs and localhost do not qualify. These local checks therefore do not prove opt-in or Chrome consent behavior. No hosted fake fixture has been approved or created. An optional HTTPS opt-in check is available only if an independently supplied mock HTTPS fixture is provided later. Do not use real accounts or payments, broaden permissions, or work around this restriction.
+## Update and rollback without uninstalling
 
-## Short mock-only checklist
+Preserve the existing extension ID, stable runtime folder and synthetic data. Close mock pages, record the old artifact identity and back up the runtime files separately. A folder backup is not a Chrome storage backup; export local `chrome.storage.local` data separately if needed before updating. For an approved forward update (such as `1.1.0-tester.5` to `1.1.1-beta.1`), verify the supplied replacement against its receipt, replace the complete runtime in the same folder, and **Reload** the existing card in `chrome://extensions`. Check identity, settings and synthetic records afterward.
 
-Use synthetic values only; do not enter personal, account, or payment information. The mixed/dynamic fixtures deliberately include prefilled fake private-looking controls to test exclusion and host integrity; leave them synthetic and never substitute real data.
+In-place downgrade is unsupported for this private beta and is not qualified merely because a previous folder exists. Use only the supplied, approved compatibility/recovery procedure and matching artifacts; stop on unexpected data or policy changes. Do not uninstall or load a different folder as an update workaround: Chrome may delete local data or create a different extension ID. Native/human migration and rollback remain pending until independently verified.
 
-- Run **Analyze** on the positive, zero, and unsupported fixtures above. Zero and unsupported cases should leave no empty findings panel; a zero result should have no Cancellation Help footer. Check that Analyze and **Restore** leave mock checkout controls unchanged and submit nothing.
-- Where a retained finding is available, open **Review as subscription**. Inspect the draft; ambiguous values may be blank. **Mark reviewed** only marks an observation reviewed. Only explicit **Save subscription** confirms it and creates a local subscription. Automatic observations also remain unconfirmed until explicit Save; manual local fixtures do not exercise automatic observation.
-- Create a synthetic manual subscription, read it, edit it, reopen the popup to check persistence, then delete it. Use an invented label such as “Mock service” and no identifying notes. If a create acknowledgement is lost, inspect the list before retrying: retrying can create a duplicate.
-- Check history deletion and retention selection: 7, 30, 90 days, or Never (default 30). Confirmed subscriptions remain until separately deleted. Never disables age expiry, not the 500-observation cap. Selecting retention alone does not prove elapsed-time expiry.
-- Navigate with Tab, Shift+Tab, Enter, and Space as appropriate. Check visible focus, expandable explanations, readable controls, and light/dark appearance. Report clipping or controls you cannot reach.
-- Treat Cancellation Help as optional advisory navigation, not cancellation. Arbitrary merchant names do not select provider help; source-origin eligibility determines available links. Do not visit real accounts or billing pages for this checklist.
+## Historical release identity and feedback
 
-## Privacy, limits, and feedback
+The published [v1.0.0-tester-beta.2 release](https://github.com/dakshagrawa/ClearChoice/releases/tag/v1.0.0-tester-beta.2) contains the historical runtime archive `ClearChoice-v1.0.0-tester-beta.2-unpacked.zip`, with `version_name` `1.0.0-rc.3`. The release's Source code (zip) is not the runtime archive. These historical artifacts and evidence do not qualify the supplied local candidate. No new release download is promised here.
 
-Data stays local: no telemetry, extension uploads, accounts, backend, or sync is added. Automatic detection is off by default; optional site access is a revocable grant for one exact HTTPS origin. Manual Analyze uses temporary active-tab access. Unsupported and sensitive pages are excluded. Removing site access in Chrome revokes browser access; permission presence alone does not prove detection is enabled. Help navigation requires a separate user click and is browser navigation, not an extension upload.
-
-Existing automated native evidence is limited to Chromium 141 on Linux. Other Chrome versions, operating systems, and subjective usability remain unverified here; consult the supplied final receipt for actual candidate coverage. Mocked or pregranted automation does not establish genuine Chrome Allow/Deny consent behavior. Historical candidate test counts are not evidence for this candidate. These documents do not change existing stable/human-marker gates or authorize publication or store submission.
-
-Feedback is voluntary. Use [the current sanitized report template](tester-beta-feedback.md), through the channel agreed with the person who supplied the candidate. The extension does not collect or send reports.
+For failures, stop and report the supplied build/receipt identity, fixture identifier and sanitized error category using [the feedback guide](tester-beta-feedback.md). Do not include checkout URLs, file paths, screenshots with private text, account or payment information. There is no telemetry or automatic feedback upload. Administrator restrictions and unresolved artifact identity are reasons to stop, not bypass gates.

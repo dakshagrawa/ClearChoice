@@ -19,7 +19,9 @@ for (const manualReplacement of [false, true]) test(`built exact human identical
     }
     await runtime.start();
     runtime.title = 'Mock checkout';
-    await runtime.context.route(runtime.a + '/checkout/**', route => route.fulfill({ contentType: 'text/html', body: mockCheckoutHtml(new URL(route.request().url()).pathname.endsWith('/identical') ? 'identical' : true) }));
+    // The JS fixture handles the exact 'identical' sentinel, but its default
+    // false parameter infers boolean under allowJs. Preserve both runtime inputs.
+    await runtime.context.route(runtime.a + '/checkout/**', route => route.fulfill({ contentType: 'text/html', body: (mockCheckoutHtml as (mode: true | 'identical') => string)(new URL(route.request().url()).pathname.endsWith('/identical') ? 'identical' : true) }));
     await runtime.page.goto(runtime.a + '/checkout/dynamic-beta');
     const popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
