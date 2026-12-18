@@ -3,13 +3,13 @@ import { Buffer } from 'node:buffer';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { expect, test } from 'vitest';
 import * as artifacts from '../scripts/release-artifact.mjs';
 import { sha256, WORKFLOW_PREDICATES, MIXED_EVIDENCE } from '../scripts/active-tab-qa.mjs';
 
-const scratch = '/home/daksh/.hermes/cache/scratch';
 function fixture(run) {
-  const dir = mkdtempSync(resolve(scratch, 'exact-archive-test-'));
+  const dir = mkdtempSync(resolve(tmpdir(), 'exact-archive-test-'));
   const root = resolve(dir, 'repo');
   mkdirSync(root);
   cpSync(resolve('scripts'), resolve(root, 'scripts'), { recursive: true });

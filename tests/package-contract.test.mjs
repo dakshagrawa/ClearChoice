@@ -8,7 +8,7 @@ import { readCandidateVersionMapping } from '../scripts/release-artifact.mjs';
 
 const verifier = resolve(process.cwd(), 'scripts/verify-package.mjs');
 const repositoryRoot = process.cwd();
-const candidatePackageVersion = '1.1.1-beta.2';
+const candidatePackageVersion = '1.1.1-beta.3';
 const candidateChromeVersion = '1.1.1';
 const candidateArchive = `ClearChoice-v${candidatePackageVersion}-unpacked.zip`;
 

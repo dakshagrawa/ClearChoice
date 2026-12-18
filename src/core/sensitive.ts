@@ -6,10 +6,10 @@ const ACCOUNT_NUMBER = /\b(?:account|acct)\s*(?:number|no\.?|#)?\s*[:#-]?\s*\d(?
 const BANK_OR_ROUTING_NUMBER = /\b(?:bank|routing)\s*(?:account\s*)?(?:number|no\.?)?\s*[:#-]?\s*\d(?:[ -]?\d){3,}\b/i;
 const SECURITY_CODE = /\b(?:cvv2?|cvc|security[\s-]*code)\b\s*(?:[:#-]\s*)?\d{3,4}\b/i;
 
-// Only explicit labels plus delimiters are in scope. Inspect one complete,
-// bounded identifier-like value, not an arbitrary span of visible prose.
+// Only explicit labels plus delimiters are in scope. Complete-source screening
+// fails closed on ambiguous prose, while legacy evidence keeps its narrower rule.
 function hasLabeledPrivateValue(text: string, completeSource = false, rejectDanglingCredentialLabel = false): boolean {
-  const labels = /\b(access\s+token|password|account\s+number|license\s+code)\s*[:=#]/gi;
+  const labels = /\b(?:access\s+token|password|account\s+number|license\s+code)\s*[:=#]/gi;
   const word = (c: string) => /^[a-z0-9]$/i.test(c);
   const part = (c: string) => /^[a-z0-9_+/=-]$/i.test(c);
   const space = (c: string) => /^\s$/.test(c);
@@ -18,9 +18,14 @@ function hasLabeledPrivateValue(text: string, completeSource = false, rejectDang
   for (const match of text.matchAll(labels)) {
     let i = match.index! + match[0].length;
     while (i < text.length && space(text[i])) i++;
+    if (completeSource) {
+      // Brackets, quotes and punctuation can introduce a value or wrap a label
+      // whose associated value was recorded as a separate source.
+      const value = text.slice(i).replace(/^[\s\p{P}\p{S}]+/u, '');
+      if (/^[\p{L}\p{N}]/u.test(value) || (!value && rejectDanglingCredentialLabel)) return true;
+    }
     const close = quotes[text[i]];
     if (close) i++;
-    if (rejectDanglingCredentialLabel && match[1] && (i === text.length || (close && !text.slice(i).trim()))) return true;
     if (i >= text.length || !part(text[i])) continue;
     let length = 0;
     let hasWord = false;
@@ -30,7 +35,6 @@ function hasLabeledPrivateValue(text: string, completeSource = false, rejectDang
       i++;
     }
     if (!hasWord) continue;
-    if (completeSource && match[1]) return true;
     if (close && text[i] === close) return true;
     else if (close && /["'“”‘’]/.test(text[i] ?? '')) return true;
     else if (close && i < text.length && !space(text[i]) && !terminal(text[i])) continue;
@@ -89,24 +93,21 @@ function isOpaqueToken(tok: string): boolean {
   return false;
 }
 
-const WRAP_PUNCT = /^[()[\]{}<>"'“”‘’,.;:!?]+|[()[\]{}<>"'“”‘’,.;:!?]+$/g;
+// Keep identifier characters such as hyphens, underscores, slashes and
+// plus signs intact. Dots and commas between digits may be price punctuation.
+const TOKEN_BOUNDARY = /[\s\p{Ps}\p{Pe}\p{Pi}\p{Pf}"'<>;!?…–—]+|(?<!\d)[.,]|[.,](?!\d)/u;
 const CURRENCY_TOKEN = /^[$€£]\d+(?:[.,]\d+)?(?:\/(?:mo|month|week|year))?$/i;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+function isOpaqueCandidate(token: string): boolean {
+  return !CURRENCY_TOKEN.test(token) && !ISO_DATE.test(token) && isOpaqueToken(token);
+}
+
 /** Structural screen for unlabeled opaque identifiers in complete raw sources. */
 function hasOpaqueUnlabeledToken(text: string): boolean {
-  for (const raw of text.split(/\s+/)) {
-    const cleaned = raw.replace(WRAP_PUNCT, '');
-    if (!cleaned || CURRENCY_TOKEN.test(cleaned) || ISO_DATE.test(cleaned)) continue;
-    const parts = cleaned.split(/[:=#]/);
-    const candidates = parts.length > 1 ? [cleaned, ...parts] : [cleaned];
-    for (const part of candidates) {
-      const tok = part.replace(WRAP_PUNCT, '');
-      if (!tok || CURRENCY_TOKEN.test(tok) || ISO_DATE.test(tok)) continue;
-      if (isOpaqueToken(tok)) return true;
-    }
-  }
-  return false;
+  return text.split(TOKEN_BOUNDARY).some(token =>
+    // Try the full token first so a trailing "=" remains part of padded base64.
+    isOpaqueCandidate(token) || (/[:=#]/.test(token) && token.split(/[:=#]/).some(isOpaqueCandidate)));
 }
 
 /** Screen authoritative raw sources before either DTO builder, including prose after any explicit private label. */

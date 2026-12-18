@@ -92,8 +92,7 @@ function isReceipts(value: unknown): value is BatchReceipt[] {
 }
 
 /** Reject corrupt records before exposing them to UI; never overwrite them with defaults. */
-async function readLocalState(): Promise<{ state: LocalState; receipts: BatchReceipt[] }> {
-  const stored: Record<string, unknown> = await chrome.storage.local.get(null);
+export function decodeLocalState(stored: Record<string, unknown>): { state: LocalState; receipts: BatchReceipt[] } {
   const has = (key: string) => Object.hasOwn(stored, key);
   if (has('dismissed') && typeof stored.dismissed !== 'boolean') throw new Error('Corrupt local dismissed preference');
   if (has('version') && stored.version !== LOCAL_STATE_VERSION) throw new Error('Unsupported local state version');
@@ -112,10 +111,17 @@ async function readLocalState(): Promise<{ state: LocalState; receipts: BatchRec
     reviewHistory: has('reviewHistory') ? stored.reviewHistory as FindingRecord[] : [],
     retentionPolicy: has('retentionPolicy') ? stored.retentionPolicy as RetentionPolicy : DEFAULT_RETENTION_POLICY,
   };
-  if (!has('version')) {
-    await chrome.storage.local.set({ version: state.version, subscriptions: [], reviewHistory: [], retentionPolicy: state.retentionPolicy });
-  }
   return { state, receipts: has('receipts') ? stored.receipts as BatchReceipt[] : [] };
+}
+
+async function readLocalState(): Promise<{ state: LocalState; receipts: BatchReceipt[] }> {
+  const stored: Record<string, unknown> = await chrome.storage.local.get(null);
+  const decoded = decodeLocalState(stored);
+  if (!Object.hasOwn(stored, 'version')) {
+    const { version, subscriptions, reviewHistory, retentionPolicy } = decoded.state;
+    await chrome.storage.local.set({ version, subscriptions, reviewHistory, retentionPolicy });
+  }
+  return decoded;
 }
 
 export async function loadLocalState(): Promise<LocalState> {

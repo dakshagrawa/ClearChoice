@@ -30,7 +30,7 @@ const officialChromeReferences = [
 test('current production candidate documents exact opt-in permissions and screened local persistence', () => {
   for (const path of currentCandidateDocuments) {
     const document = readCurrent(path);
-    for (const term of ['1.1.1-beta.2', 'http://*/*', 'https://*/*', 'activeTab', 'Needs review', '30']) expect(document).toContain(term);
+    for (const term of ['1.1.1-beta.3', 'http://*/*', 'https://*/*', 'activeTab', 'Needs review', '30']) expect(document).toContain(term);
     expect(document).toMatch(/exact HTTP\(S\) origin/i);
     expect(document).toMatch(/no telemetry, accounts, or uploads/i);
     expect(document).toMatch(/never automatically confirms/i);
@@ -70,7 +70,7 @@ test('tester handoff requires the unique identity and does not manufacture accep
   expect(guide).toMatch(/once.*means setup, not temporary access/i);
   expect(guide).toMatch(/does not approve sites or future sites/i);
   expect(guide).toMatch(/migration and rollback remain pending/i);
-  expect(feedback).toContain('1.1.1-beta.2');
+  expect(feedback).toContain('1.1.1-beta.3');
   expect(feedback).toContain('1.1.1');
   expect(feedback).toMatch(/do not guess hashes or verification results/i);
 });

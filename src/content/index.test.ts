@@ -8,7 +8,7 @@ function liveReply(message: { batch?: { findings: unknown[] } }) {
   return { ok: true, version: 3, requestId: batch.requestId, findingCount: batch.findings.length, savedCount: retained.length, pageOnlyIndices };
 }
 
-type TestMessage = { type: string; batch?: { findings: unknown[] } };
+type TestMessage = { type: string; version?: number; batch?: { findings: unknown[] } };
 
 function legacySubmitReply(message: TestMessage) {
   if (!message.batch) throw new Error('Expected a screened batch');
@@ -41,11 +41,11 @@ afterEach(() => {
 
 function autoChrome() {
   const installed = installChrome();
-  installed.sendMessage.mockImplementation(async (message: { type: string; batch?: { findings: unknown[] } }) => {
+  installed.sendMessage.mockImplementation(async (message: TestMessage) => {
     if (message.type === 'CLEARCHOICE_AUTO_DOCUMENT_STATUS') return { ok: true };
     if (message.type === 'CLEARCHOICE_AUTO_STATUS') return { ok: true, generation: 3 };
     if (message.type === 'CLEARCHOICE_AUTO_SUBMIT') return liveReply(message);
-    if (message.type === 'CLEARCHOICE_SUBMIT') return legacySubmitReply(message);
+    if (message.type === 'CLEARCHOICE_SUBMIT') return message.version === 2 ? liveReply(message) : legacySubmitReply(message);
     if (message.type === 'CLEARCHOICE_DISMISSED_GET') return { ok: true, dismissed: false };
     if (message.type === 'CLEARCHOICE_DISMISSED_SET') return { ok: true };
     return { ok: false, error: 'request-failed' };
@@ -80,6 +80,39 @@ it('mounted automatic transport and dedup work without SubtleCrypto and never re
   main.insertAdjacentHTML('beforeend', '<section>Membership renews automatically for $12 per month until cancelled.</section>');
   await vi.waitFor(() => expect(automaticSubmits(sendMessage)).toHaveLength(2));
   expect(automaticSubmits(sendMessage)[1][0].batch.findings).toHaveLength(2);
+});
+
+it('screens punctuated credentials before manual and automatic transport and panel rendering', async () => {
+  const { addListener, sendMessage } = autoChrome();
+  const retainedText = 'Your subscription renews for $12 per month. Plan(Annual-Plan-Blue)';
+  const pageOnlyText = 'Your subscription renews for $9/month. Plan(iPhone15Pro)';
+  const sources = [
+    'License code: [AB12] renews with this plan at $18 per month',
+    'Your subscription renews for $24.00 every month. Ref(CUST-918273)',
+    'Your subscription renews for $24.00/month. Ref(CUST-918273)',
+    retainedText,
+    pageOnlyText,
+  ];
+  document.body.innerHTML = betaCheckout.replace(/<section>.*?<\/section>/,
+    sources.map(text => `<section>${text}</section>`).join(''));
+  const submitTypes = ['CLEARCHOICE_AUTO_SUBMIT', 'CLEARCHOICE_SUBMIT'];
+
+  await import('./index');
+  await vi.waitFor(() => expect(ownedPanel()).toBeDefined());
+  const reply = vi.fn();
+  addListener.mock.calls[0][0]({ type: 'CLEARCHOICE_ANALYZE', version: 2, requestId: 'manual-punctuation', nonce: 'manual-nonce' }, { id: 'extension' }, reply);
+  await vi.waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({
+    ok: true, findingCount: 2, savedCount: 1, pageOnlyCount: 1,
+  })));
+
+  const requests = sendMessage.mock.calls.map(([message]) => message).filter(message => submitTypes.includes(message.type));
+  expect(requests.map(message => message.type)).toEqual(submitTypes);
+  for (const { batch } of requests) {
+    expect(batch.findings.map((item: LiveBatch['findings'][number]) => item.screenedExcerpt)).toEqual([retainedText, pageOnlyText]);
+    expect(partitionLiveBatch(batch)).toMatchObject({ retained: [{ screenedExcerpt: retainedText }], pageOnlyIndices: [1] });
+  }
+  expect(ownedPanel()?.shadowRoot?.textContent).toContain('iPhone15Pro');
+  expect(ownedPanel()?.shadowRoot?.textContent).not.toMatch(/AB12|CUST-918273/);
 });
 
 it('SPA exit clears a manual replacement of an automatic panel without resubmitting hidden findings', async () => {

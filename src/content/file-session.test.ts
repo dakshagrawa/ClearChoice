@@ -209,6 +209,23 @@ it('v2 delivers slash evidence and leaves form values untouched', async () => {
  expect(getter).not.toHaveBeenCalled(); expect(document.querySelector('main')!.innerHTML).toBe(before);
 });
 
+it('screens punctuated private values before v3 file extraction and transient publication', async () => {
+  await boot();
+  const sections = document.querySelectorAll('section');
+  sections[0].textContent = 'License code: [AB12] renews with this plan at $18 per month';
+  sections[1].textContent = 'Your subscription renews for $24.00/month. Ref(CUST-918273)';
+  const allowed = 'Your subscription renews for $12/month. Plan(Annual-Plan-Blue)';
+  sections[1].insertAdjacentHTML('afterend', `<section>${allowed}</section>`);
+  const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 2, epoch: 0, requestId: 'file-scan' });
+  expect(result).toMatchObject({ status: 'supported', batch: { version: 3, findings: [{ screenedExcerpt: allowed }] } });
+  expect(await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'file-scan' }))
+    .toEqual({ ok: true, requestId: 'file-scan' });
+  const text = Array.from(document.querySelectorAll('div')).map(el => el.shadowRoot?.textContent).join(' ');
+  expect(text).toContain(allowed);
+  expect(text).not.toMatch(/AB12|CUST-918273/);
+  expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['CLEARCHOICE_FILE_ADMIT']);
+});
+
 it('live producer rejects a provenance source longer than 2048 even when the visible excerpt is safe', async () => {
  const { recordSources } = await import('../core/source-provenance'); const { buildLiveFindingBatchWithSources } = await import('./candidates');
  const finding = recordSources({ id: 'test', kind: 'recurring-charge', reason: 'price-cadence', severity: 'notice', title: 'test', explanation: 'test', selector: 'test', evidence: 'Membership renews for $12/mo' }, ['Membership renews for $12/mo ' + 'ordinary '.repeat(240)]);
