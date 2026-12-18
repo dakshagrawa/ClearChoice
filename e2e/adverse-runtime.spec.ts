@@ -56,7 +56,25 @@ async function contentProbe(runtime: PackagedRuntime) {
     const message = ((branch.expression as ts.BinaryExpression).left as ts.PropertyAccessExpression).expression.getText(file);
     return { statement: source.slice(branch.getStart(file), branch.thenStatement.getStart(file)), message };
   };
-  return { session, breakpoint, protocolBranch, next, reply, close: async () => {
+  const v3Bindings = () => {
+    if (reply.version !== 3) throw Error('Expected v3 content reply debugger');
+    const request = reply.condition.split('.')[0];
+    const batch = /findings:([\w$]+)\.findings\.length/.exec(reply.expression)?.[1];
+    const signal = /aborted:!!([\w$]+)\?\.aborted/.exec(reply.expression)?.[1];
+    const replyVar = /[\w$]+\(([\w$]+),[\w$]+\)\?\{ok:true/.exec(reply.expression)?.[1];
+    if (!request || !batch || !signal || !replyVar) throw Error('Packaged v3 reply bindings unavailable');
+    const escapedSignal = signal.replace(/\$/g, () => '\\$');
+    const live = new RegExp(`if\\(${escapedSignal}\\?\\.aborted\\|\\|!([\\w$]+)\\(\\)\\)throw new Error\\("Automatic observation superseded"\\)`).exec(source)?.[1];
+    if (!live) throw Error('Packaged superseded guard binding unavailable');
+    const supersededStatement = `if(${signal}?.aborted||!${live}())throw new Error("Automatic observation superseded");`;
+    // Project recognized v3 status/counters only without calling the bundled receipt
+    // verifier under V8 throwOnSideEffect: true; the runtime executes it after resume.
+    const r = replyVar;
+    const projected = `(typeof ${r}==="object"&&${r}!==null&&Object.keys(${r}).length===2&&"ok" in ${r}&&${r}.ok===false&&"error" in ${r}&&(${r}.error==="retryable-failure"||${r}.error==="request-failed")?{ok:false,error:${r}.error}:typeof ${r}==="object"&&${r}!==null&&Object.keys(${r}).length===6&&"ok" in ${r}&&${r}.ok===true&&"version" in ${r}&&${r}.version===3&&"requestId" in ${r}&&${r}.requestId===${batch}.requestId&&"findingCount" in ${r}&&${r}.findingCount===${batch}.findings.length&&"savedCount" in ${r}&&typeof ${r}.savedCount==="number"&&"pageOnlyIndices" in ${r}&&Array.isArray(${r}.pageOnlyIndices)&&${r}.pageOnlyIndices.length<=${batch}.findings.length?{ok:true,version:${r}.version,findingCount:${r}.findingCount,savedCount:${r}.savedCount,pageOnlyCount:${r}.pageOnlyIndices.length}:null)`;
+    const pureExpression = `({requestId:${batch}.requestId,origin:location.origin,generation:${request}.generation,findings:${batch}.findings.length,reply:${projected},pending:${reply.pending}.has(${batch}.requestId),aborted:!!${signal}?.aborted})`;
+    return { supersededStatement, pureExpression };
+  };
+  return { session, breakpoint, protocolBranch, v3Bindings, next, reply, close: async () => {
     await session.send('Debugger.disable');
     await session.detach();
   } };
@@ -94,7 +112,10 @@ test('packaged in-flight real challenge is vetoed by native-popup revoke before 
     try {
       const protocol = probe.protocolBranch('CLEARCHOICE_FINDINGS_CHALLENGE');
       const challenge = await probe.breakpoint(protocol.statement, `${probe.reply.pending}.has(${protocol.message}.requestId)`);
-      const settlement = await probe.breakpoint(probe.reply.offset, probe.reply.condition);
+      const v3 = probe.v3Bindings();
+      // v3 throws "Automatic observation superseded" before probe.reply.offset when
+      // CLEARCHOICE_DISABLE aborts the paused submission; inspect the worker reply there.
+      const settlement = await probe.breakpoint(v3.supersededStatement, probe.reply.condition);
       await positiveMutation(runtime);
       const inFlight = await probe.next(challenge.breakpointId,
         `({requestId:${protocol.message}.requestId,pending:${probe.reply.pending}.has(${protocol.message}.requestId),origin:location.origin,nonce:${protocol.message}.nonce})`);
@@ -109,7 +130,7 @@ test('packaged in-flight real challenge is vetoed by native-popup revoke before 
       await expect.poll(async () => (await runtime.permissions()).scripts).toEqual([]);
       await probe.session.send('Debugger.removeBreakpoint', { breakpointId: challenge.breakpointId });
       await probe.session.send('Debugger.resume');
-      const reply = await probe.next(settlement.breakpointId, probe.reply.expression);
+      const reply = await probe.next(settlement.breakpointId, v3.pureExpression);
       expect(reply).toMatchObject({ requestId: inFlight.requestId, generation: 1, findings: 1,
         reply: { ok: false, error: 'request-failed' } });
       await probe.session.send('Debugger.removeBreakpoint', { breakpointId: settlement.breakpointId });
@@ -167,7 +188,10 @@ test('packaged real Chrome storage quota rejects atomic finding/receipt write an
     expect(quota.error).toMatch(/QUOTA_BYTES|quota/i);
     const probe = await contentProbe(runtime);
     try {
-      const settlement = await probe.breakpoint(probe.reply.offset, probe.reply.condition);
+      const v3 = probe.v3Bindings();
+      // v3 throws "Automatic observation superseded" before probe.reply.offset when
+      // CLEARCHOICE_DISABLE aborts the paused submission; inspect the worker reply there.
+      const settlement = await probe.breakpoint(v3.supersededStatement, probe.reply.condition);
       await positiveMutation(runtime);
       const failed = await probe.next(settlement.breakpointId, probe.reply.expression);
       expect(failed).toMatchObject({ generation: 1, findings: 1, pending: true, aborted: false,
@@ -190,9 +214,9 @@ test('packaged real Chrome storage quota rejects atomic finding/receipt write an
       expect(panels.nodeIds).toEqual([]);
       expect(await badge(runtime)).toBe('');
       await probe.session.send('Debugger.resume');
-      const retried = await probe.next(settlement.breakpointId, probe.reply.expression);
+      const retried = await probe.next(settlement.breakpointId, probe.v3Bindings().pureExpression);
       expect(retried).toMatchObject({ generation: 1, findings: 1, pending: true, aborted: false,
-        reply: { ok: true, findingCount: 1 } });
+        reply: { ok: true, version: 3, findingCount: 1, savedCount: 1, pageOnlyCount: 0 } });
       expect(retried.requestId).not.toBe(failed.requestId);
       await probe.session.send('Debugger.removeBreakpoint', { breakpointId: settlement.breakpointId });
       await probe.session.send('Debugger.resume');

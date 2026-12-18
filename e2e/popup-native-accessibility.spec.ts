@@ -48,10 +48,10 @@ async function auditLayout(popup: Pick<Popup, 'evaluate'>, state: string, native
   const layout = await popup.evaluate<Layout>(layoutMeasurements);
   await test.info().attach(`${state}-layout`, { body: JSON.stringify(layout, null, 2), contentType: 'application/json' });
   if (native) {
-    expect.soft(layout.width, `${state} native action-popup viewport`).toBeGreaterThanOrEqual(500);
-    expect.soft(layout.width, `${state} native action-popup viewport`).toBeLessThanOrEqual(540);
-    expect.soft(layout.bodyWidth, `${state} native popup body`).toBeGreaterThanOrEqual(500);
-    expect.soft(layout.bodyWidth, `${state} native popup body`).toBeLessThanOrEqual(540);
+    expect.soft(layout.width, `${state} native action-popup viewport`).toBeGreaterThanOrEqual(368);
+    expect.soft(layout.width, `${state} native action-popup viewport`).toBeLessThanOrEqual(400);
+    expect.soft(layout.bodyWidth, `${state} native popup body`).toBeGreaterThanOrEqual(368);
+    expect.soft(layout.bodyWidth, `${state} native popup body`).toBeLessThanOrEqual(400);
   }
   expect.soft(layout.scrollWidth, `${state} horizontal overflow`).toBeLessThanOrEqual(layout.width + 1);
   expect.soft(layout.clippedControls, `${state} controls fit without clipping`).toEqual([]);
