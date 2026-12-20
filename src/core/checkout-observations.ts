@@ -13,6 +13,15 @@ export function getCheckoutObservationProvenance(observation: CheckoutObservatio
 }
 
 const forbidden = 'blockquote,pre,code,script,style,template,noscript,textarea,select,option,[hidden],[inert],[contenteditable],[aria-hidden="true"],[aria-disabled="true"],[data-clearchoice-ignore],[data-clearchoice-panel]';
+function hitOutsidePanel(doc: Document, x: number, y: number): Element | null {
+  if (typeof doc.elementsFromPoint === 'function') {
+    const stack = doc.elementsFromPoint(x, y);
+    const nonPanel = stack.find(el => !el.closest?.('[data-clearchoice-panel]'));
+    if (nonPanel) return nonPanel;
+    if (stack.length > 0) return null;
+  }
+  return doc.elementFromPoint(x, y);
+}
 function visible(element: Element): boolean {
   const win = element.ownerDocument.defaultView;
   if (!win) return false;
@@ -65,7 +74,7 @@ function unobscuredText(element: Element, budget: { rects: number }, deadline: n
       const dx = Math.min(1, r.width / 4), dy = Math.min(1, r.height / 4);
       const points = [[(r.left + r.right) / 2, (r.top + r.bottom) / 2], [r.left + dx, r.top + dy], [r.right - dx, r.top + dy], [r.left + dx, r.bottom - dy], [r.right - dx, r.bottom - dy]];
       for (const [x, y] of points) {
-        const hit = doc.elementFromPoint(x, y);
+        const hit = hitOutsidePanel(doc, x, y);
         if (hit === owner) continue;
         // Chromium can resolve a fractional right-edge sample to the next inline
         // text leaf. Only accept its identity, not an arbitrary descendant or box.

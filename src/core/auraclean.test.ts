@@ -55,4 +55,17 @@ describe('AuraClean supplied mock regression (offline mounted DOM, not native co
     const root = mount('<input type="checkbox" id="addon"><div><label for="addon">Free protection</label><p>Automatic monthly recurring charges of $19.99 for another product</p></div>');
     expect(detectPreselectedAddons(root)).toEqual([]);
   });
+  it('keeps inline spans inside the AuraCare paragraph as one cohesive disclosure instead of bare fragments', () => {
+    const root = mount(supplied);
+    const findings = detectRecurringCharges(root);
+    expect(findings).toHaveLength(3);
+    expect(findings.some(item => item.evidence.trim() === '$19.99/month')).toBe(false);
+    expect(findings.some(item => item.evidence.includes('$29.99/mo'))).toBe(true);
+    expect(findings.some(item => item.evidence.includes('Billed at $19.99/month'))).toBe(true);
+    expect(findings.some(item => item.evidence.includes('automatic monthly recurring charges'))).toBe(true);
+  });
+  it('withholds clean inline spans when their enclosing paragraph contains sensitive evidence', () => {
+    const root = mount('<p>Billed at <span>$19.99/month</span> for private@example.test</p>');
+    expect(detectRecurringCharges(root)).toEqual([]);
+  });
 });

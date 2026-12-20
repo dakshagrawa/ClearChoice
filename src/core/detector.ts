@@ -18,6 +18,43 @@ export function recurringRecords(root: Element, index: CheckoutIndex = indexChec
     if (!node.element.matches(RECURRING_SELECTOR) || !node.text || hasSensitiveEvidence(node.text)) return;
     const match = billingReason(node.text); if (match) matching.set(i, match);
   });
+  // Keep a privacy-clean <p> intact when its only matching descendants are inline <span>s
+  // so one sentence isn't fragmented into bare price/clause tokens (e.g. "$19.99/month").
+  // If a <p> itself contains sensitive evidence, also withhold its inline <span> children.
+  const paragraphWithNonSpanMatch = new Set<number>();
+  const paragraphWithSpanMatch = new Map<number, number[]>();
+  const sensitiveParagraphs = new Set<number>();
+  index.nodes.forEach((node, i) => {
+    if (node.element.tagName === 'P' && node.text && hasSensitiveEvidence(node.text)) {
+      sensitiveParagraphs.add(i);
+    }
+  });
+  const suppressedByParagraph = new Set<number>();
+  for (const j of matching.keys()) {
+    const isSpan = index.nodes[j].element.tagName === 'SPAN';
+    let parent = index.nodes[j].parent;
+    while (parent >= 0) {
+      if (index.nodes[parent].element.tagName === 'P') {
+        if (isSpan && sensitiveParagraphs.has(parent)) {
+          suppressedByParagraph.add(j);
+        } else if (matching.has(parent)) {
+          if (isSpan) {
+            const list = paragraphWithSpanMatch.get(parent);
+            if (list) list.push(j); else paragraphWithSpanMatch.set(parent, [j]);
+          } else {
+            paragraphWithNonSpanMatch.add(parent);
+          }
+        }
+      }
+      parent = index.nodes[parent].parent;
+    }
+  }
+  for (const [paragraph, spans] of paragraphWithSpanMatch) {
+    if (!paragraphWithNonSpanMatch.has(paragraph)) {
+      for (const j of spans) suppressedByParagraph.add(j);
+    }
+  }
+  for (const j of suppressedByParagraph) matching.delete(j);
   const hasMatchingChild = new Set<number>();
   for (const i of matching.keys()) {
     let parent = index.nodes[i].parent;

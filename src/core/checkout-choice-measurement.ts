@@ -20,6 +20,16 @@ export type ChoiceSource = { element: Element; source: string };
 const provenance = new WeakMap<ChoiceSizeObservation, readonly ChoiceSource[]>();
 export function getChoiceSizeProvenance(observation: ChoiceSizeObservation): readonly ChoiceSource[] | undefined { return provenance.get(observation); }
 
+function hitOutsidePanel(doc: Document, x: number, y: number): Element | null {
+  if (typeof doc.elementsFromPoint === 'function') {
+    const stack = doc.elementsFromPoint(x, y);
+    const nonPanel = stack.find(el => !el.closest?.('[data-clearchoice-panel]'));
+    if (nonPanel) return nonPanel;
+    if (stack.length > 0) return null;
+  }
+  return doc.elementFromPoint(x, y);
+}
+
 /** Only Chromium's opaque legacy rgb serialization is accepted. */
 export function hasOpaqueGlyphFill(style: CSSStyleDeclaration): boolean {
   const opaque = (value: string) => /^rgb\(\s*(?:\d+(?:\.\d+)?%?\s*,\s*){2}\d+(?:\.\d+)?%?\s*\)$/i.test(value);
@@ -120,7 +130,7 @@ export async function observeChoiceSize(group: Element): Promise<ChoiceSizeObser
       if (!textRects.length || textRects.some(r => r.width <= 0 || r.height <= 0 || r.left < rect.left || r.right > rect.right || r.top < rect.top || r.bottom > rect.bottom)) return null;
       const dx = Math.min(1, rect.width / 4), dy = Math.min(1, rect.height / 4);
       const points = [[(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2], [rect.left + dx, rect.top + dy], [rect.right - dx, rect.top + dy], [rect.left + dx, rect.bottom - dy], [rect.right - dx, rect.bottom - dy]];
-      if (points.some(([x, y]) => { const hit = doc.elementFromPoint(x, y); return !hit || !(hit === label || label.contains(hit)); })) return null;
+      if (points.some(([x, y]) => { const hit = hitOutsidePanel(doc, x, y); return !hit || !(hit === label || label.contains(hit)); })) return null;
       labels.push(text); labelElements.push(label); boxes.push(box);
     }
     if (labels[0] === labels[1]) return null;
