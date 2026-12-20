@@ -4,7 +4,10 @@ import { isSubscriptionFields, normalizeMerchant, normalizeCurrency } from '../s
 import type { Subscription } from '../shared/models';
 import { installPopupFocusReveal, revealPopupFocus } from './focus-reveal';
 
-export function mountSubscriptions(root: HTMLElement) {
+export function mountSubscriptions(
+  root: HTMLElement,
+  options?: { onRestoreControl?: (control: HTMLButtonElement) => void },
+) {
   installPopupFocusReveal(root.ownerDocument);
   // Fixed extension-owned template. User values use value/textContent only.
   root.innerHTML = `<section aria-label="Subscriptions" class="cc-tabpanel">
@@ -339,7 +342,12 @@ export function mountSubscriptions(root: HTMLElement) {
       suggestionOpen = false;
       editor.replaceChildren();
       status.textContent = 'Editor closed; no changes saved.';
-      (returnControl?.isConnected ? returnControl : add).focus();
+      if (returnControl?.isConnected) {
+        options?.onRestoreControl?.(returnControl);
+        returnControl.focus();
+      } else {
+        add.focus();
+      }
     });
     if (source) {
       element.querySelector('h3')!.textContent = 'Confirm observation as subscription';

@@ -25,7 +25,8 @@ it('uses the main Analyze click as the only file analysis approval', async () =>
   if (message.type === 'CLEARCHOICE_REVIEW_LIST') return { type: message.type, version: 1, offset: 0, total: 0, needsReviewCount: 0, retentionPolicy: 30, findings: [] };
   return { permitted: false };
  });
- vi.stubGlobal('chrome', { runtime: { sendMessage, connect: () => port }, tabs: { query: vi.fn(async () => [{ id: 42 }]), get: vi.fn(async () => ({ id: 42, url: 'file:///owned/synthetic.html' })) } });
+ const sessionPort = { postMessage: vi.fn(), disconnect: vi.fn(), onMessage: { addListener: vi.fn() }, onDisconnect: { addListener: vi.fn() } };
+ vi.stubGlobal('chrome', { runtime: { sendMessage, connect: ({ name }: { name?: string } = {}) => name === 'CLEARCHOICE_POPUP_SESSION_V1' ? sessionPort : port }, tabs: { query: vi.fn(async () => [{ id: 42 }]), get: vi.fn(async () => ({ id: 42, url: 'file:///owned/synthetic.html' })) } });
  await import('./main');
  await vi.waitFor(() => expect(document.querySelector<HTMLElement>('.file-analysis')?.hidden).toBe(false));
  const analyze = document.querySelector<HTMLButtonElement>('[data-action="analyze"]')!;

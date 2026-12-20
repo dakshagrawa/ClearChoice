@@ -1,7 +1,8 @@
 import { recordSources } from './source-provenance';
 import { makeFinding } from './dedupe';
-import { hasSensitiveEvidence } from './sensitive';
-import { billingReason } from './checkout-billing';
+import { hasSensitiveEvidence, hasSensitiveSourceEvidence } from './sensitive';
+import { hasUnsafeFindingEvidenceUrlText } from '../shared/finding-evidence-safety';
+import { billingReason, hasLiteralPositiveAmount } from './checkout-billing';
 import { indexCheckout, type CheckoutIndex } from './checkout-selection-index';
 import { selectedOffers } from './checkout-selection';
 import type { Finding } from './types';
@@ -11,7 +12,11 @@ const recurringTitle = 'Possible recurring charge';
 const recurringExplanation = 'This page includes language that may describe a charge that repeats. Check the schedule and amount before continuing.';
 
 /** Internal per-scan records; elements never enter transport or storage. */
-export function recurringRecords(root: Element, index: CheckoutIndex = indexCheckout(root)): { finding: Finding; element: Element }[] {
+export function recurringRecords(
+  root: Element,
+  index: CheckoutIndex = indexCheckout(root),
+  withheld?: ReadonlySet<Element>,
+): { finding: Finding; element: Element }[] {
   if (!index.valid) return [];
   const matching = new Map<number, NonNullable<ReturnType<typeof billingReason>>>();
   index.nodes.forEach((node, i) => {
@@ -19,14 +24,23 @@ export function recurringRecords(root: Element, index: CheckoutIndex = indexChec
     const match = billingReason(node.text); if (match) matching.set(i, match);
   });
   // Keep a privacy-clean <p> intact when its only matching descendants are inline <span>s
-  // so one sentence isn't fragmented into bare price/clause tokens (e.g. "$19.99/month").
-  // If a <p> itself contains sensitive evidence, also withhold its inline <span> children.
+  // representing a single offer (no withheld #757 descendants, no extra URLs/terms text,
+  // and at most one priced matching span). If a <p> itself contains sensitive evidence,
+  // also withhold its inline <span> children.
   const paragraphWithNonSpanMatch = new Set<number>();
   const paragraphWithSpanMatch = new Map<number, number[]>();
+  const paragraphWithWithheldDescendant = new Set<number>();
   const sensitiveParagraphs = new Set<number>();
   index.nodes.forEach((node, i) => {
     if (node.element.tagName === 'P' && node.text && hasSensitiveEvidence(node.text)) {
       sensitiveParagraphs.add(i);
+    }
+    if (withheld?.has(node.element)) {
+      let parent = node.parent;
+      while (parent >= 0) {
+        if (index.nodes[parent].element.tagName === 'P') paragraphWithWithheldDescendant.add(parent);
+        parent = index.nodes[parent].parent;
+      }
     }
   });
   const suppressedByParagraph = new Set<number>();
@@ -50,8 +64,19 @@ export function recurringRecords(root: Element, index: CheckoutIndex = indexChec
     }
   }
   for (const [paragraph, spans] of paragraphWithSpanMatch) {
-    if (!paragraphWithNonSpanMatch.has(paragraph)) {
+    const pNode = index.nodes[paragraph];
+    const pricedSpanCount = spans.filter((j) => hasLiteralPositiveAmount(index.nodes[j].text)).length;
+    const safeToPromote = !paragraphWithNonSpanMatch.has(paragraph)
+      && !paragraphWithWithheldDescendant.has(paragraph)
+      && pNode.raw !== null
+      && !hasSensitiveSourceEvidence(pNode.raw, true)
+      && !hasUnsafeFindingEvidenceUrlText(pNode.text)
+      && pricedSpanCount <= 1;
+    if (safeToPromote) {
       for (const j of spans) suppressedByParagraph.add(j);
+    } else {
+      // Do not drop clean inline spans when parent paragraph fails promotion safety.
+      suppressedByParagraph.add(paragraph);
     }
   }
   for (const j of suppressedByParagraph) matching.delete(j);
@@ -80,6 +105,6 @@ export function detectCheckoutScan(root: Element): { findings: Finding[]; withhe
   const index = indexCheckout(root);
   const withheld = new Set<Element>();
   const offers = selectedOffers(root, index, withheld);
-  const recurring = recurringRecords(root, index);
+  const recurring = recurringRecords(root, index, withheld);
   return { findings: [...recurring.map(({ finding }) => finding), ...offers.map(({ finding }) => finding)], withheld };
 }

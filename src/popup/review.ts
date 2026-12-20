@@ -52,6 +52,7 @@ export function mountReview(
       <option value="never">Never expire</option>
     </select>
     <p class="cc-muted">Marking reviewed does not confirm a subscription. Turning detection off does not delete history.</p>
+    <p data-retention-status role="status" aria-live="polite" class="cc-muted"></p>
     <div data-retention-confirmation></div>`;
   retentionHost.append(retentionBlock);
 
@@ -63,6 +64,7 @@ export function mountReview(
   const next = root.querySelector<HTMLButtonElement>('[data-action="review-next"]')!;
   const pagination = root.querySelector<HTMLElement>('nav[aria-label="Review history pages"]')!;
   const retention = retentionBlock.querySelector<HTMLSelectElement>('[data-review-retention]')!;
+  const retentionStatus = retentionBlock.querySelector<HTMLElement>('[data-retention-status]')!;
   const retentionConfirmation = retentionBlock.querySelector<HTMLElement>('[data-retention-confirmation]')!;
   const refreshButton = root.querySelector<HTMLButtonElement>('[data-action="review-refresh"]')!;
   const filterButtons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-review-filter]'));
@@ -92,14 +94,18 @@ export function mountReview(
     mutating = true;
     revision++;
     controls();
+    const isRetentionMutation = message.type === CLEARCHOICE_REVIEW_RETENTION;
     status.textContent = 'Saving history change…';
+    if (isRetentionMutation) retentionStatus.textContent = 'Saving retention setting…';
     try {
       const response: unknown = await chrome.runtime.sendMessage(message);
       if (!isRestoreResponse(response) || !response.ok) throw new Error('Mutation failed');
       await load(0);
+      if (isRetentionMutation) retentionStatus.textContent = 'Retention setting saved.';
     } catch {
       if (snapshot) retention.value = String(snapshot.retentionPolicy);
       status.textContent = 'Could not save history change. Displayed records are unchanged; refresh to check.';
+      if (isRetentionMutation) retentionStatus.textContent = 'Could not save retention setting. Previous policy remains active.';
     } finally {
       mutating = false;
       controls();

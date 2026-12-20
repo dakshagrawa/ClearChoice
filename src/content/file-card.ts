@@ -1,6 +1,7 @@
 import { liveTitles, liveReasons } from './observations';
 import type { FileFinding } from '../shared/messages';
 import { CLEARCHOICE_MARK_SVG, extractSummaryCue } from '../shared/brand';
+import { registerOwnedPanel } from '../core/owned-panel';
 import panelCss from './panel.css?inline';
 
 let owned: HTMLElement | undefined;
@@ -33,6 +34,7 @@ export function renderFileCard(
 
   const host = document.createElement('div');
   host.dataset.clearchoicePanel = '';
+  registerOwnedPanel(host);
   owned = host;
   const shadow = host.attachShadow({ mode: 'open' });
   const style = document.createElement('style');

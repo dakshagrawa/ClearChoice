@@ -68,4 +68,34 @@ describe('AuraClean supplied mock regression (offline mounted DOM, not native co
     const root = mount('<p>Billed at <span>$19.99/month</span> for private@example.test</p>');
     expect(detectRecurringCharges(root)).toEqual([]);
   });
+  it('never launders a #757 withheld span through enclosing paragraph promotion', async () => {
+    const { detectCheckoutScan } = await import('./detector');
+    const root = mount(
+      '<div class="offer">'
+      + '<label><input type="checkbox" checked aria-describedby="ext-secret"> Add protection</label>'
+      + '<p>Details: <span id="ext-secret">renews automatically at $19.99 per month</span></p>'
+      + '</div>'
+    );
+    // Simulate a #757 external sensitive association by marking the span via selectedOffers with a sensitive label.
+    root.querySelector('label')!.innerHTML = '<input type="checkbox" checked aria-describedby="ext-secret"> Add protection private@example.test';
+    const scan = detectCheckoutScan(root);
+    expect(scan.withheld.has(root.querySelector('#ext-secret')!)).toBe(true);
+    expect(scan.findings.some(f => f.evidence.includes('Details:'))).toBe(false);
+  });
+  it('keeps sibling recurring offers in separate spans inside one paragraph distinct', () => {
+    const root = mount(
+      '<p><span>Plan A billed at $9.99 per month.</span> <span>Plan B billed at $19.99 per month.</span></p>'
+    );
+    const findings = detectRecurringCharges(root);
+    expect(findings).toHaveLength(2);
+    expect(findings.some(f => f.evidence.includes('Plan A'))).toBe(true);
+    expect(findings.some(f => f.evidence.includes('Plan B'))).toBe(true);
+  });
+  it('does not drop a clean recurring span when the enclosing paragraph also holds an unrelated URL', () => {
+    const root = mount(
+      '<p>See https://terms.example/billing for details. <span>Billed at $19.99 per month.</span></p>'
+    );
+    const findings = detectRecurringCharges(root);
+    expect(findings.some(f => f.evidence.includes('$19.99 per month'))).toBe(true);
+  });
 });

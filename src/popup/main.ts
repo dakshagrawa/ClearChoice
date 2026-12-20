@@ -22,16 +22,21 @@ import {
   isPolicyResponse,
 } from '../shared/messages';
 import { isGrantOrigin } from '../shared/storage';
-import { queryActiveBrowserTab } from '../shared/tab-analysis';
 import type { ConsentPolicy } from '../shared/consent-policy';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (!app) throw new Error('ClearChoice popup root is missing.');
 
-// Keep the MV3 service worker warm while the popup is open (passive, read-only).
+// Keep the MV3 service worker warm while the popup is open (read-only ping).
 try {
   const sessionPort = chrome.runtime.connect?.({ name: POPUP_SESSION_PORT });
-  window.addEventListener('pagehide', () => { try { sessionPort?.disconnect(); } catch { /* ignore */ } });
+  const sendPing = () => { try { sessionPort?.postMessage?.({ type: 'ping' }); } catch { /* ignore */ } };
+  sendPing();
+  const heartbeat = window.setInterval(sendPing, 20_000);
+  window.addEventListener('pagehide', () => {
+    window.clearInterval(heartbeat);
+    try { sessionPort?.disconnect(); } catch { /* ignore */ }
+  });
 } catch { /* Non-fatal if worker/connect mock is unavailable. */ }
 
 type TabId = 'page' | 'review' | 'subscriptions' | 'settings';
@@ -205,7 +210,11 @@ const subscriptionsRoot = app.querySelector<HTMLElement>('[data-subscriptions-mo
 const reviewRoot = app.querySelector<HTMLElement>('[data-review-mount]')!;
 const retentionRoot = app.querySelector<HTMLElement>('[data-retention-mount]')!;
 
-const subscriptions = mountSubscriptions(subscriptionsRoot);
+const subscriptions = mountSubscriptions(subscriptionsRoot, {
+  onRestoreControl(control) {
+    if (reviewRoot.contains(control)) selectTab('review');
+  },
+});
 const review = mountReview(
   reviewRoot,
   (item, control) => {
@@ -454,7 +463,10 @@ function originOf(url: unknown): string | undefined {
 }
 
 async function activeSite(initial = false): Promise<{ id: number; origin: string } | undefined> {
-  const tab = await queryActiveBrowserTab().then((entry) => entry ? { id: entry.id } : undefined);
+  let [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => tabs.map(({ id }) => ({ id })));
+  if (!tab && chrome.tabs.query) {
+    [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).then((tabs) => tabs.map(({ id }) => ({ id })));
+  }
   if (initial) initialTabId = tab?.id;
   if (tab?.id === undefined) return undefined;
   const metadata = await chrome.tabs.get(tab.id).then(({ url }) => ({ origin: originOf(url), file: typeof url === 'string' && /^file:\/\//i.test(url) }));
@@ -519,8 +531,13 @@ function invalidateSite(): void {
 
 chrome.tabs.onActivated?.addListener(({ tabId }) => { if (!targetResolved || tabId !== initialTabId) invalidateSite(); });
 chrome.tabs.onUpdated?.addListener((tabId, change) => {
-  if ((initialTabId === tabId || (!targetResolved && initialTabId === undefined))
-    && (change.url !== undefined || change.status === 'loading')) invalidateSite();
+  if (!(initialTabId === tabId || (!targetResolved && initialTabId === undefined))) return;
+  if (change.status === 'loading') { invalidateSite(); return; }
+  if (change.url !== undefined) {
+    // Match worker behavior: preserve an in-flight Enable across a same-origin URL reveal.
+    if (busy && site && originOf(change.url) === site.origin) return;
+    invalidateSite();
+  }
 });
 chrome.tabs.onRemoved?.addListener((tabId) => { if (initialTabId === tabId || (!targetResolved && initialTabId === undefined)) invalidateSite(); });
 
@@ -694,7 +711,8 @@ function triggerDisable(): void {
       catch { /* Handled below */ }
       const stillPermitted = await chrome.permissions.contains({ origins: [`${target.origin}/*`] });
       if (site !== target) return;
-      const active = await queryActiveBrowserTab();
+      let [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!active) [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       if (site !== target) return;
       const metadata = active?.id === target.id ? await chrome.tabs.get(target.id) : undefined;
       if (site !== target) return;

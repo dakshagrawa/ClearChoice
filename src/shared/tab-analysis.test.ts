@@ -74,13 +74,19 @@ it('allows transient empty window queries during enable only for the exact activ
   await expect(isEnableTargetTabActive(42, 5)).resolves.toBe(false);
 });
 
-it('fails closed in isEnableTargetTabActive when currentWindow or lastFocusedWindow reports a different tab', async () => {
+it('fails closed in isEnableTargetTabActive on window mismatch or ambiguous multi-window queries', async () => {
   const get = vi.fn();
   const query = vi.fn()
-    .mockResolvedValueOnce([{ id: 7 }])
+    .mockResolvedValueOnce([{ id: 7, windowId: 5 }])
+    .mockResolvedValueOnce([{ id: 42, windowId: 9 }])
     .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([{ id: 7 }]);
+    .mockResolvedValueOnce([{ id: 42, windowId: 9 }])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{ id: 42, windowId: 5 }, { id: 99, windowId: 8 }]);
   vi.stubGlobal('chrome', { tabs: { query, get } });
+  await expect(isEnableTargetTabActive(42, 5)).resolves.toBe(false);
+  await expect(isEnableTargetTabActive(42, 5)).resolves.toBe(false);
   await expect(isEnableTargetTabActive(42, 5)).resolves.toBe(false);
   await expect(isEnableTargetTabActive(42, 5)).resolves.toBe(false);
   expect(get).not.toHaveBeenCalled();

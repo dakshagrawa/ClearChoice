@@ -2,6 +2,7 @@ import { liveReasons } from './observations';
 import type { ViewResult } from './observations';
 import { isOwnedSourceMutation } from './source-actions';
 import { CLEARCHOICE_MARK_SVG, extractSummaryCue } from '../shared/brand';
+import { registerOwnedPanel } from '../core/owned-panel';
 import panelCss from './panel.css?inline';
 
 const panelCleanup = new WeakMap<HTMLElement, () => void>();
@@ -63,6 +64,7 @@ export function renderPanel(
 
   const panel = document.createElement('aside');
   extensionPanels.add(panel);
+  registerOwnedPanel(panel);
   activePanel = panel;
   panel.dataset.clearchoicePanel = '';
   panel.setAttribute('aria-live', 'polite');

@@ -700,9 +700,13 @@ details p {
   font-variant-numeric: tabular-nums;
 }
 
+.cc-item-card .cc-btn-row {
+  gap: 6px;
+}
+
 .cc-item-card .cc-btn-row button {
-  padding: 8px 10px;
-  font-size: 0.83rem;
+  padding: 8px 8px;
+  font-size: 0.80rem;
 }
 
 .cc-item-meta {
@@ -945,6 +949,7 @@ a {
 [hidden] { display: none !important; }
 [data-site-origin]:empty,
 [data-policy-site]:empty,
+[data-retention-status]:empty,
 [data-browser-error]:empty { display: none; }
 
 @media (max-width: 360px) {

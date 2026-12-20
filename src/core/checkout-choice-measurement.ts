@@ -1,6 +1,7 @@
 import { hasSensitiveEvidence } from './sensitive';
 import { hasTextboxRole } from './editable-role';
 import { hasUnsafeFindingEvidenceUrlText } from '../shared/finding-evidence-safety';
+import { isOwnedPanelElement } from './owned-panel';
 
 /** Local observation only; not a protocol finding or scan input. */
 export interface ChoiceSizeObservation {
@@ -23,7 +24,7 @@ export function getChoiceSizeProvenance(observation: ChoiceSizeObservation): rea
 function hitOutsidePanel(doc: Document, x: number, y: number): Element | null {
   if (typeof doc.elementsFromPoint === 'function') {
     const stack = doc.elementsFromPoint(x, y);
-    const nonPanel = stack.find(el => !el.closest?.('[data-clearchoice-panel]'));
+    const nonPanel = stack.find(el => !isOwnedPanelElement(el));
     if (nonPanel) return nonPanel;
     if (stack.length > 0) return null;
   }

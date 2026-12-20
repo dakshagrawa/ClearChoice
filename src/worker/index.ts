@@ -112,8 +112,9 @@ async function approveFile(owner: FileOwner): Promise<void> {
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name === POPUP_SESSION_PORT) {
     if (!port.sender || !popupSender(port.sender)) { port.disconnect(); return; }
-    // Passive read-only keepalive: warm readiness without mutating grants or storage.
+    // Read-only keepalive: warm readiness on connect and ping without mutating grants or storage.
     void ensureReady();
+    port.onMessage?.addListener(() => { void ensureReady(); });
     return;
   }
   if (port.name !== FILE_SESSION_PORT || !port.sender || !popupSender(port.sender)) { port.disconnect(); return; }
@@ -854,6 +855,10 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
         try { permission = chrome.permissions.request({ origins: [`${origin}/*`] }); }
         catch { permission = Promise.reject(new Error('Permission request failed')); }
       }
+      // Capture window identity before awaiting the prompt so a move during approval fails closed.
+      const initialWindow = chrome.tabs.get(tabId)
+        .then((tab) => (tab.id === tabId && typeof tab.windowId === 'number' ? tab.windowId : undefined))
+        .catch(() => undefined);
       void (async () => {
         try {
           if (!await permission) return { ok: false, error: 'permission-denied' };
@@ -862,7 +867,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
           if (!await ensureReady()) return { ok: false, error: 'request-failed' };
           const currentPolicy = await grants.policy();
           if (currentPolicy.global === 'off') return { ok: false, error: 'request-failed' };
-          let targetWindowId: number | undefined;
+          let targetWindowId = await initialWindow;
           const checkpoint = async (): Promise<boolean> => {
             await pendingRevokes.get(origin)?.decision;
             if (!current() || !await isEnableTargetTabActive(tabId, targetWindowId)) return false;

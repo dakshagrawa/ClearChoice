@@ -2,6 +2,7 @@ import { classifyCheckoutContext } from './context';
 import { hasTextboxRole } from './editable-role';
 import { parseAdditionalObservationText, type AdditionalObservation } from './checkout-additional';
 import { getChoiceSizeProvenance, hasOpaqueGlyphFill, observeChoiceSize } from './checkout-choice-measurement';
+import { isOwnedPanelElement } from './owned-panel';
 
 type GeometryObservation = { readonly kind: 'visible-choice-imbalance'; readonly reason: 'measured-choice-size-difference'; readonly evidence: string };
 export type CheckoutObservation = AdditionalObservation | GeometryObservation;
@@ -16,7 +17,7 @@ const forbidden = 'blockquote,pre,code,script,style,template,noscript,textarea,s
 function hitOutsidePanel(doc: Document, x: number, y: number): Element | null {
   if (typeof doc.elementsFromPoint === 'function') {
     const stack = doc.elementsFromPoint(x, y);
-    const nonPanel = stack.find(el => !el.closest?.('[data-clearchoice-panel]'));
+    const nonPanel = stack.find(el => !isOwnedPanelElement(el));
     if (nonPanel) return nonPanel;
     if (stack.length > 0) return null;
   }

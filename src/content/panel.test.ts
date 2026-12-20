@@ -248,3 +248,13 @@ it('displays a compact figure cue pill, single-line preview, and temporary Highl
   expect(show).toHaveBeenCalledWith('finding-cue');
   expect(action.textContent).toBe('Highlighted on page');
 });
+
+it('tracks panel ownership via private WeakSet rather than spoofable data attributes', async () => {
+  const { isOwnedPanelElement } = await import('../core/owned-panel');
+  const spoofed = document.createElement('div');
+  spoofed.dataset.clearchoicePanel = '';
+  document.body.append(spoofed);
+  const owned = renderPanel(result, vi.fn());
+  expect(isOwnedPanelElement(spoofed)).toBe(false);
+  expect(isOwnedPanelElement(owned)).toBe(true);
+});
