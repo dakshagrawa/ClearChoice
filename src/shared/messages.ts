@@ -331,6 +331,8 @@ export function isRestoreResponse(value: unknown): value is RestoreResponse {
 
 // File sessions never enter the persistent finding protocol or the generic worker route.
 export const FILE_SESSION_PORT = 'CLEARCHOICE_FILE_SESSION_V1';
+// Read-only passive keepalive port so an open popup keeps the MV3 worker warm.
+export const POPUP_SESSION_PORT = 'CLEARCHOICE_POPUP_SESSION_V1';
 export const CLEARCHOICE_FILE_EXTRACT = 'CLEARCHOICE_FILE_EXTRACT' as const;
 export const CLEARCHOICE_FILE_ADMIT = 'CLEARCHOICE_FILE_ADMIT' as const;
 export function isFileAdmission(value: unknown): value is { type: typeof CLEARCHOICE_FILE_ADMIT; version: 1; requestId: string } {

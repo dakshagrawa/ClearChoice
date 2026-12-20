@@ -9,12 +9,12 @@ import { resolveCancellationGuide } from '../shared/guide-catalog';
 import { CLEARCHOICE_SUBSCRIPTION_HELP, CLEARCHOICE_SUBSCRIPTION_CONFIRM_FINDING, CLEARCHOICE_SUBSCRIPTION_LIST, CLEARCHOICE_SUBSCRIPTION_CREATE, CLEARCHOICE_SUBSCRIPTION_UPDATE, CLEARCHOICE_SUBSCRIPTION_DELETE } from '../shared/messages';
 import { canonicalOrigin } from '../shared/models';
 import { getDismissed, setDismissed, loadGrantState } from '../shared/storage';
-import { isCurrentActiveTab } from '../shared/tab-analysis';
+import { isCurrentActiveTab, isEnableTargetTabActive } from '../shared/tab-analysis';
 import { createWorkerStore, NonRetryableFindingError, ScanAuthorizationError } from './store';
 import { createGrantManager } from './grants';
 import { createTabBadges } from './badge';
 
-import { FILE_SESSION_PORT, CLEARCHOICE_FILE_EXTRACT, CLEARCHOICE_FILE_PUBLISH, CLEARCHOICE_FILE_CLEAR, CLEARCHOICE_FILE_CLEAR_ALL, isFilePortRequest, isFileExtraction, isFileInvalidation, isFileAdmission, isFileValidation } from '../shared/messages';
+import { FILE_SESSION_PORT, POPUP_SESSION_PORT, CLEARCHOICE_FILE_EXTRACT, CLEARCHOICE_FILE_PUBLISH, CLEARCHOICE_FILE_CLEAR, CLEARCHOICE_FILE_CLEAR_ALL, isFilePortRequest, isFileExtraction, isFileInvalidation, isFileAdmission, isFileValidation } from '../shared/messages';
 import type { FilePortResponse, FilePortResponseV2 } from '../shared/messages';
 
 // Module-private, popup-owned authority. No URL, origin, filename, storage or receipt.
@@ -110,6 +110,12 @@ async function approveFile(owner: FileOwner): Promise<void> {
   filePost(owner, { type: 'FILE_RESULT', version: owner.version, intentId: owner.intentId, status: extracted.status, findingCount: findings.length, findings });
 }
 chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === POPUP_SESSION_PORT) {
+    if (!port.sender || !popupSender(port.sender)) { port.disconnect(); return; }
+    // Passive read-only keepalive: warm readiness without mutating grants or storage.
+    void ensureReady();
+    return;
+  }
   if (port.name !== FILE_SESSION_PORT || !port.sender || !popupSender(port.sender)) { port.disconnect(); return; }
   let owner: FileOwner | undefined;
   let connected = true;
@@ -228,16 +234,22 @@ const revoking = new Set<string>();
 const pendingRevokes = new Map<string, { decision: Promise<void>; cancel: () => void }>();
 const navigationEpochs = new Map<number, number>();
 let admissionEpoch = 0;
-function retireTab(tabId: number): void {
+function retireTab(tabId: number, preserveEnable = false): void {
   admissionEpoch++;
   clearFiles(tabId);
   navigationEpochs.set(tabId, (navigationEpochs.get(tabId) ?? 0) + 1);
-  cancelEnable(tabId);
+  if (!preserveEnable) cancelEnable(tabId);
   for (const [id, scan] of pending) if (scan.tabId === tabId) pending.delete(id);
   void badges.clearTab(tabId).catch(() => undefined);
 }
 chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if (change.status === 'loading' || change.url !== undefined) retireTab(tabId);
+  if (change.status === 'loading') {
+    retireTab(tabId);
+  } else if (change.url !== undefined) {
+    const operation = enableOperations.get(tabId);
+    const sameOriginReveal = !!operation && !operation.automatic && senderOrigin(change.url) === operation.origin;
+    retireTab(tabId, sameOriginReveal);
+  }
   if (change.status === 'complete') void enrollNavigation(tabId).catch(() => undefined);
 });
 chrome.tabs.onRemoved.addListener(retireTab);
@@ -572,13 +584,15 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     }
     if (request.type === CLEARCHOICE_SITE_STATUS || request.type === CLEARCHOICE_SITE_ENABLE) {
       const origin = request.origin as string;
-      const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+      let [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!active) [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       if (active?.id === undefined || senderOrigin(active.url ?? (await chrome.tabs.get(active.id)).url) !== origin
         || !(await isCurrentActiveTab(active.id))) return { ok: false, error: 'request-failed' };
       // A second tab read guards against a same-tab navigation while the focus check awaits.
       if (senderOrigin((await chrome.tabs.get(active.id)).url) !== origin) return { ok: false, error: 'request-failed' };
       if (request.type === CLEARCHOICE_SITE_ENABLE) {
-        const currentSite = async () => await isCurrentActiveTab(active.id!)
+        const expectedWindowId = active.windowId;
+        const currentSite = async () => await isEnableTargetTabActive(active.id!, expectedWindowId)
           && senderOrigin((await chrome.tabs.get(active.id!)).url) === origin;
         return await enableSite(origin, active.id, currentSite);
       }
@@ -819,7 +833,12 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
         () => finish({ ok: false, error: off ? 'revocation-unsafe' : 'request-failed' }));
       return true;
     }
-    if ((request.type === CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION || request.type === CLEARCHOICE_SITE_ENABLE) && (!readinessKnown || !grants.knownEnableEligible())) { respond({ ok: false, error: 'request-failed' }); return true; }
+    if (request.type === CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION && (!readinessKnown || !grants.knownEnableEligible())) {
+      respond({ ok: false, error: 'request-failed' }); return true;
+    }
+    if (request.type === CLEARCHOICE_SITE_ENABLE && grants.scanningOff()) {
+      respond({ ok: false, error: 'request-failed' }); return true;
+    }
     if (request.type === CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION || (request.type === CLEARCHOICE_SITE_ENABLE && request.tabId !== undefined)) {
       const origin = request.origin as string;
       const tabId = request.tabId as number;
@@ -842,11 +861,16 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
           await pendingRevokes.get(origin)?.decision;
           if (!current()) return { ok: false, error: 'operation-expired' };
           if (!await ensureReady()) return { ok: false, error: 'request-failed' };
+          const currentPolicy = await grants.policy();
+          if (currentPolicy.global === 'off') return { ok: false, error: 'request-failed' };
+          let targetWindowId: number | undefined;
           const checkpoint = async (): Promise<boolean> => {
             await pendingRevokes.get(origin)?.decision;
-            if (!current() || !await isCurrentActiveTab(tabId)) return false;
+            if (!current() || !await isEnableTargetTabActive(tabId, targetWindowId)) return false;
             const tab = await chrome.tabs.get(tabId);
+            if (targetWindowId === undefined && typeof tab.windowId === 'number') targetWindowId = tab.windowId;
             if (tab.id !== tabId || senderOrigin(tab.url) !== origin
+              || (targetWindowId !== undefined && tab.windowId !== targetWindowId)
               || !await chrome.permissions.contains({ origins: [`${origin}/*`] })) return false;
             await pendingRevokes.get(origin)?.decision;
             return current();

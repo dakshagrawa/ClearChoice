@@ -2544,3 +2544,73 @@ it('forward final read: unacknowledged On does not allow browser access', async 
   expect(reply).toEqual({ ok: false, error: 'request-failed' });
   expect(registeredScripts).toHaveLength(0);
 });
+
+it('beta.4: completes first-time enable despite transient empty currentWindow query after native Allow', async () => {
+  await boot();
+  let allow!: (value: boolean) => void;
+  permissionRequest.mockImplementationOnce(() => new Promise((resolve) => { allow = resolve; }));
+  const pending = dispatch(ownedEnable, popup);
+  grantedOrigins.add('https://merchant.test/*');
+  // Simulate ChromeOS/Linux modal dismissal where currentWindow and lastFocusedWindow briefly return [].
+  query.mockResolvedValue([]);
+  tabGet.mockResolvedValue({ id: 42, active: true, windowId: 10, url: 'https://merchant.test/checkout' });
+  allow(true);
+  expect(await pending).toEqual({ ok: true, enabled: true, permitted: true });
+  expect(registeredScripts).toHaveLength(1);
+  // Once OS window focus returns, status reports enabled accurately.
+  query.mockResolvedValue([{ id: 42 }]);
+  expect(await dispatch({ type: 'CLEARCHOICE_SITE_STATUS', origin: ownedEnable.origin }, popup)).toEqual({ ok: true, enabled: true, permitted: true });
+});
+
+it('beta.4: preserves pending enable on same-origin URL reveal during prompt but cancels on cross-origin change', async () => {
+  await boot();
+  let allowSame!: (value: boolean) => void;
+  permissionRequest.mockImplementationOnce(() => new Promise((resolve) => { allowSame = resolve; }));
+  const sameOrigin = dispatch(ownedEnable, popup);
+  updated[0](42, { url: 'https://merchant.test/checkout?step=2' });
+  grantedOrigins.add('https://merchant.test/*');
+  allowSame(true);
+  expect(await sameOrigin).toEqual({ ok: true, enabled: true, permitted: true });
+  expect(registeredScripts).toHaveLength(1);
+
+  let allowCross!: (value: boolean) => void;
+  permissionRequest.mockImplementationOnce(() => new Promise((resolve) => { allowCross = resolve; }));
+  const crossOrigin = dispatch({ ...ownedEnable, origin: 'https://other.test' }, popup);
+  updated[0](42, { url: 'https://third.test/checkout' });
+  grantedOrigins.add('https://other.test/*');
+  allowCross(true);
+  expect(await crossOrigin).toEqual({ ok: false, error: 'operation-expired' });
+});
+
+it('beta.4: completes existing-permission CLEARCHOICE_SITE_ENABLE even before cold worker readiness finishes', async () => {
+  grantedOrigins.add('https://merchant.test/*');
+  let releaseReady!: () => void;
+  get.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => { releaseReady = resolve; });
+    return structuredClone(state);
+  });
+  vi.stubGlobal('chrome', { runtime: { id: 'extension', onConnect: { addListener: vi.fn() }, onMessage: { addListener: (fn: typeof listeners[number]) => listeners.push(fn) } }, tabs: { onActivated: { addListener: (fn: typeof activated[number]) => activated.push(fn) }, query, get: tabGet, sendMessage, onUpdated: { addListener: (fn: typeof updated[number]) => updated.push(fn) }, onRemoved: { addListener: (fn: typeof removedTabs[number]) => removedTabs.push(fn) } }, action: { setBadgeText: badgeText }, permissions: { request: permissionRequest, contains, onRemoved: { addListener: (fn: typeof permissionRemoved[number]) => permissionRemoved.push(fn) } }, scripting: { executeScript, getRegisteredContentScripts, registerContentScripts, unregisterContentScripts }, storage: { local: { setAccessLevel, get, set }, session: { setAccessLevel: sessionAccessLevel, get: sessionGet, set: sessionSet, remove: sessionRemove } } });
+  await import('./index');
+  await vi.waitFor(() => expect(listeners).toHaveLength(1));
+  await vi.waitFor(() => expect(releaseReady).toBeTypeOf('function'));
+  // Send CLEARCHOICE_SITE_ENABLE while readinessKnown is still false (cold SW wake-up).
+  const pending = dispatch({ type: 'CLEARCHOICE_SITE_ENABLE', origin: 'https://merchant.test', tabId: 42 }, popup);
+  releaseReady();
+  expect(await pending).toEqual({ ok: true, enabled: true, permitted: true });
+  expect(registeredScripts).toHaveLength(1);
+});
+
+it('beta.4: passive popup keepalive port rejects spoofed senders and makes zero consent mutations', async () => {
+  await boot();
+  const connectListener = (chrome.runtime.onConnect.addListener as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as ((port: unknown) => void) | undefined;
+  expect(connectListener).toBeTypeOf('function');
+  const before = structuredClone(state);
+  const badDisconnect = vi.fn();
+  connectListener!({ name: 'CLEARCHOICE_POPUP_SESSION_V1', sender: content, disconnect: badDisconnect });
+  expect(badDisconnect).toHaveBeenCalledTimes(1);
+  const goodDisconnect = vi.fn();
+  connectListener!({ name: 'CLEARCHOICE_POPUP_SESSION_V1', sender: popup, disconnect: goodDisconnect });
+  expect(goodDisconnect).not.toHaveBeenCalled();
+  expect(state).toEqual(before);
+  expect(registerContentScripts).not.toHaveBeenCalled();
+});

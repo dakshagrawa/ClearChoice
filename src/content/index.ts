@@ -481,6 +481,7 @@ if (!pageWindow[contentSentinel]) {
         if (sender.id !== chrome.runtime.id) { sendResponse({ ok: false, error: 'request-failed' }); return; }
         const allowed = await automaticGeneration();
         if (allowed !== request.generation) { sendResponse({ ok: false, error: 'request-failed' }); return; }
+        await automatic.ready;
         if (automatic.currentGeneration() !== allowed) {
           automatic.stop();
           automatic = startAutomaticObserver();
