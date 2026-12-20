@@ -32,11 +32,11 @@ it.each([true, false, null])('offers optional website capability on restricted p
   expect(button).not.toBeNull();
   expect(button!.textContent).toBe('Allow website access once');
   await vi.waitFor(() => expect(button!.disabled).toBe(false));
-  expect(document.querySelector('[aria-label="Website access"]')?.textContent).toContain('Optional');
+  expect(document.querySelector('[data-secondary-settings]')?.textContent).toContain('Optional');
   button!.click();
   expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_BROWSER_ACCESS_REQUEST' });
-  await vi.waitFor(() => expect(document.querySelector('[data-browser-access-status]')?.textContent).toContain(permitted === true ? 'available' : permitted === false ? 'not fully granted' : 'could not be checked'));
-  expect(document.querySelector('[aria-label="Website access"]')?.textContent).toContain('Use Enable for this site or explicitly opt in to future-site approval');
+  await vi.waitFor(() => expect(document.querySelector('[data-browser-access-status]')?.textContent).toContain(permitted === true ? 'is granted' : permitted === false ? 'not fully granted' : 'could not be checked'));
+  expect(document.querySelector('[data-secondary-settings]')?.textContent).toContain('does not approve any site');
   expect(sendMessage.mock.calls.some(([message]) => message.type.startsWith('CLEARCHOICE_SITE_ENABLE'))).toBe(false);
   expect(document.querySelector('[aria-label="Subscriptions"]')).not.toBeNull();
   expect(document.querySelector('#review-heading')).not.toBeNull();
@@ -53,7 +53,7 @@ it('reads website capability on each popup reopening without approving sites or 
   for (const available of [false, true, false]) {
     permitted = available; vi.resetModules(); document.body.innerHTML = '<div id="app"></div>';
     await import('./main');
-    await vi.waitFor(() => expect(document.querySelector('[data-browser-access-status]')?.textContent).toContain(available ? 'is available' : 'not fully granted'));
+    await vi.waitFor(() => expect(document.querySelector('[data-browser-access-status]')?.textContent).toContain(available ? 'is granted' : 'not fully granted'));
     expect(document.querySelector<HTMLButtonElement>('[data-action="browser-access"]')!.disabled).toBe(available);
   }
   expect(sendMessage.mock.calls.filter(([message]) => message.type === 'CLEARCHOICE_BROWSER_ACCESS_STATUS')).toHaveLength(3);
@@ -68,8 +68,8 @@ it('does not claim exact-site removal removed surviving broad browser access', a
   await import('./main');
   const button = document.querySelector<HTMLButtonElement>('[data-action="site-disable"]')!;
   await vi.waitFor(() => expect(button.disabled).toBe(false)); button.click();
-  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('Detection disabled; browser site access remains'));
-  expect(document.querySelector('[data-site-status]')?.textContent).not.toContain('browser site access removed');
+  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('Broader Chrome site access remains'));
+  expect(document.querySelector('[data-site-status]')?.textContent).not.toContain('Chrome site access removed');
   expect(remove).toHaveBeenCalledExactlyOnceWith({ origins: ['https://a.test/*'] });
 });
 
@@ -92,10 +92,11 @@ it('mounts manual subscriptions separately from history without an active site a
     : { type: message.type, version: 1, offset: 0, total: 0, needsReviewCount: 0, findings: [], retentionPolicy: 30 });
   vi.stubGlobal('chrome', { runtime: { sendMessage: policyRoute(sendMessage) }, tabs: { query: vi.fn().mockResolvedValue([]) }, permissions: { request } });
   await import('./main');
-  await vi.waitFor(() => expect(document.querySelector('[aria-label="Subscriptions"]')?.textContent).toContain('No subscriptions saved.'));
+  await vi.waitFor(() => expect(document.querySelector('[aria-label="Subscriptions"]')?.textContent).toContain('No saved subscriptions yet'));
   expect(document.querySelector('#review-heading')).not.toBeNull();
-  expect(document.querySelector('button')?.textContent).toBe('Analyze');
-  expect(document.querySelector('[data-action="restore"]')?.closest('[data-secondary-settings]')).not.toBeNull();
+  expect(document.querySelector('#panel-page button[data-action="analyze"]')?.textContent).toBe('Analyze this page');
+  expect(document.querySelector('[data-action="restore"]')).not.toBeNull();
+  expect(document.querySelector('#tab-page')?.getAttribute('aria-selected')).toBe('true');
   document.querySelector<HTMLButtonElement>('[data-subscription-action="add"]')!.click();
   expect(document.querySelector('[name="merchant"]')).not.toBeNull(); expect(request).not.toHaveBeenCalled();
 });
@@ -110,39 +111,38 @@ it('reports the cleared dismissal state without claiming a prior dismissal exist
   vi.stubGlobal('chrome', { runtime: { sendMessage: policyRoute(sendMessage) }, tabs: { query: vi.fn().mockResolvedValue([]) } });
   await import('./main');
   document.querySelector<HTMLButtonElement>('[data-action="restore"]')!.click();
-  await vi.waitFor(() => expect(document.querySelector('[data-analysis-status]')?.textContent).toBe('Dismissal is cleared. Analyze again to show findings.'));
+  await vi.waitFor(() => expect(document.querySelector('[data-analysis-status]')?.textContent).toBe('Dismissal cleared. Analyze again to show findings.'));
   expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_RESTORE' });
   expect(document.querySelector<HTMLButtonElement>('[data-action="restore"]')!.disabled).toBe(false);
 });
 
-it('keeps an explicit analysis live region directly under main', async () => {
+it('keeps an explicit analysis live region in the primary page panel', async () => {
   const { app } = await renderPopupBeforeResponse();
   const status = app.querySelector('[data-analysis-status]');
   expect(status).not.toBeNull();
-  expect(status?.parentElement).toBe(app.querySelector('main'));
+  expect(app.querySelector('#panel-page')?.contains(status)).toBe(true);
   expect(status?.getAttribute('role')).toBe('status');
   expect(status?.getAttribute('aria-live')).toBe('polite');
-  expect(app.querySelector('main > [role="status"]')).toBe(status);
   expect(status?.textContent).toContain('Analyzing');
 });
 
-it('places subscriptions before history and keeps site controls outside the disclosure', async () => {
+it('separates page controls, review history, subscriptions, and advanced settings into 4 accessible tabs', async () => {
   const { app } = await renderPopupBeforeResponse();
-  const subscriptions = app.querySelector('section[aria-label="Subscriptions"]')!;
-  const review = app.querySelector('#review-heading')!.closest('section')!;
-  expect(subscriptions).not.toBeNull();
-  expect(review).not.toBeNull();
-  expect(review.compareDocumentPosition(subscriptions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const site = app.querySelector('section[aria-label="Site detection"]')!;
-  const details = site.querySelector('details')!;
-  expect(details?.querySelector('summary')?.textContent).toBe('About site detection');
-  expect(details?.open).toBe(false);
-  expect(app.querySelector('[data-site-status]')?.closest('details')).toBeNull();
-  for (const action of ['site-enable', 'site-disable']) {
-    const button = site.querySelector(`button[data-action="${action}"]`)!;
-    expect(button).not.toBeNull();
-    expect(button.closest('details')).toBe(app.querySelector('[data-secondary-settings]'));
-  }
+  const tabs = Array.from(app.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  expect(tabs.map((t) => t.id)).toEqual(['tab-page', 'tab-review', 'tab-subscriptions', 'tab-settings']);
+  expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+  tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+  expect(app.querySelector<HTMLElement>('#panel-review')!.hidden).toBe(false);
+  expect(app.querySelector<HTMLElement>('#panel-page')!.hidden).toBe(true);
+  tabs[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+  expect(tabs[3].getAttribute('aria-selected')).toBe('true');
+  tabs[3].dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+  expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+  const siteToggle = app.querySelector<HTMLButtonElement>('[data-action="site-toggle"]')!;
+  expect(siteToggle.getAttribute('role')).toBe('switch');
+  expect(siteToggle.closest('details')).toBeNull();
+  expect(app.querySelector('[data-secondary-settings] summary')?.textContent).toContain('Chrome website access');
 });
 
 it('opens suggestion confirmation after subscriptions mount and invalidates unsaved suggestion on history refresh', async () => {
@@ -241,7 +241,7 @@ async function renderPopup(response: unknown): Promise<HTMLElement> {
   document.body.innerHTML = '<div id="app"></div>';
   installChrome(response);
   await import('./main');
-  const button = document.querySelector<HTMLButtonElement>('button');
+  const button = document.querySelector<HTMLButtonElement>('[data-action="analyze"]');
   await vi.waitFor(() => expect(button?.disabled).toBe(false));
   button?.click();
   await vi.waitFor(() => expect(button?.disabled).toBe(false));
@@ -255,7 +255,7 @@ async function renderPopupBeforeResponse(): Promise<{ app: HTMLElement; resolve:
   installChrome(new Promise((resolve) => { resolveResponse = resolve; }));
   await import('./main');
   await vi.waitFor(() => expect(document.querySelector<HTMLButtonElement>('[data-action="analyze"]')!.disabled).toBe(false));
-  document.querySelector<HTMLButtonElement>('button')?.click();
+  document.querySelector<HTMLButtonElement>('[data-action="analyze"]')?.click();
   return { app: document.querySelector<HTMLElement>('#app')!, resolve: resolveResponse };
 }
 
@@ -290,10 +290,10 @@ it('sends the worker-owned exact site request synchronously on click, never on l
   expect(calls[before]).toBe('CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION');
   expect(request).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION', origin: 'https://a.test', tabId: 42 }));
-  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('enabled'));
+  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('On for supported'));
   expect(document.body.textContent).toContain('supported English checkout');
   expect(document.body.textContent).not.toContain('automatic scanning is not available yet');
-  expect(document.querySelector('[data-site-status]')?.textContent).toContain('not a completed scan');
+  expect(document.querySelector('[data-secondary-settings]')?.textContent).toContain('does not confirm a completed scan');
   expect(remove).not.toHaveBeenCalled();
 });
 
@@ -380,7 +380,7 @@ it.each(['http://ordinary.test:8080', 'http://localhost:8080', 'http://[::1]:808
   await vi.waitFor(() => expect(document.querySelector<HTMLButtonElement>('[data-action="site-enable"]')!.disabled).toBe(false));
   expect(sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION' }));
   document.querySelector<HTMLButtonElement>('[data-action="site-enable"]')!.click();
-  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')!.textContent).toContain('Detection enabled'));
+  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')!.textContent).toContain('On for supported'));
   expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION', origin, tabId: 42 });
   expect(request).not.toHaveBeenCalled();
 });
@@ -392,7 +392,7 @@ it('never requests access on a restricted active tab', async () => {
   const sendMessage = vi.fn();
   vi.stubGlobal('chrome', { tabs: { query: vi.fn().mockResolvedValue([{ id: 42 }]), get: vi.fn().mockResolvedValue({ id: 42, url: 'file:///checkout' }) }, permissions: { request }, runtime: { sendMessage: policyRoute(sendMessage) } });
   await import('./main');
-  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('HTTP(S)'));
+  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('local files'));
   document.querySelector<HTMLButtonElement>('[data-action="site-enable"]')?.click();
   expect(request).not.toHaveBeenCalled();
   expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_REVIEW_LIST', version: 1, offset: 0, limit: 100 });
@@ -430,7 +430,7 @@ it('removes only the current site after worker revocation and reports removal fa
   await import('./main');
   await vi.waitFor(() => expect(document.querySelector<HTMLButtonElement>('[data-action="site-disable"]')?.disabled).toBe(false));
   document.querySelector<HTMLButtonElement>('[data-action="site-disable"]')?.click();
-  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('Detection disabled; browser site access remains'));
+  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('Broader Chrome site access remains'));
   expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_SITE_REVOKE', origin: 'https://a.test' });
   expect(remove).toHaveBeenCalledWith({ origins: ['https://a.test/*'] });
   expect(document.querySelector('[data-site-status]')?.textContent).toContain('Chrome settings');
@@ -447,7 +447,7 @@ it('confirms successful exact-site browser access removal without touching anoth
   await import('./main');
   await vi.waitFor(() => expect(document.querySelector<HTMLButtonElement>('[data-action="site-disable"]')?.disabled).toBe(false));
   document.querySelector<HTMLButtonElement>('[data-action="site-disable"]')?.click();
-  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('browser site access removed'));
+  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('Chrome site access removed'));
   expect(permissions.has('https://b.test/*')).toBe(true);
   expect(remove).toHaveBeenCalledTimes(1);
 });
@@ -465,7 +465,7 @@ it('lets a user remove residual site permission when detection is off after regi
   });
   await import('./main');
   const disable = document.querySelector<HTMLButtonElement>('[data-action="site-disable"]')!;
-  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('Detection off'));
+  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('Off. Chrome access remains'));
   expect(disable.disabled).toBe(false);
   disable.click();
   await vi.waitFor(() => expect(remove).toHaveBeenCalledWith({ origins: ['https://a.test/*'] }));
@@ -488,7 +488,7 @@ it('keeps Disable available immediately when permission succeeds but worker regi
   const disable = document.querySelector<HTMLButtonElement>('[data-action="site-disable"]')!;
   await vi.waitFor(() => expect(enable.disabled).toBe(false));
   enable.click();
-  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('Could not enable detection'));
+  await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).toContain('Could not confirm activation'));
   expect(request).not.toHaveBeenCalled();
   expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION', origin: 'https://a.test', tabId: 42 });
   expect(disable.disabled).toBe(false);
@@ -567,12 +567,12 @@ it('directs unsafe initial site state to Chrome settings before restart without 
 
 it('negotiates v2 manual Analyze and distinguishes page-only from saved findings', async () => {
   const app = await renderPopup({ ok: true, version: 2, status: 'supported', findingCount: 2, savedCount: 1, pageOnlyCount: 1 });
-  expect(app.querySelector('[role="status"]')?.textContent).toBe('2 possible signals found. 1 saved; 1 page-only (not saved).');
+  expect(app.querySelector('[data-analysis-status]')?.textContent).toBe('2 possible signals found. 1 saved · 1 page-only.');
 });
 
 it('refuses an old peer success instead of claiming empty or saved findings', async () => {
   const app = await renderPopup({ ok: true, status: 'supported', findingCount: 1 });
-  expect(app.querySelector('[role="status"]')?.textContent).toContain('Reload');
+  expect(app.querySelector('[data-analysis-status]')?.textContent).toContain('Reload');
 });
 
 it('uses the exact local-only initial, working, and singular successful statuses', async () => {
@@ -580,42 +580,42 @@ it('uses the exact local-only initial, working, and singular successful statuses
   document.body.innerHTML = '<div id="app"></div>';
   installChrome({ ok: true, status: 'supported', findingCount: 1 });
   await import('./main');
-  expect(document.querySelector('[role="status"]')?.textContent).toBe('Analyze this tab locally.');
+  expect(document.querySelector('[data-analysis-status]')?.textContent).toBe('Analyze this tab locally.');
 
   const pending = await renderPopupBeforeResponse();
-  expect(pending.app.querySelector('[role="status"]')?.textContent).toBe('Analyzing this tab locally…');
+  expect(pending.app.querySelector('[data-analysis-status]')?.textContent).toBe('Analyzing this tab locally…');
   pending.resolve({ ok: true, version: 2, status: 'supported', findingCount: 1, savedCount: 1, pageOnlyCount: 0 });
-  await vi.waitFor(() => expect(pending.app.querySelector('[role="status"]')?.textContent).toBe('1 possible signal found. 1 saved; 0 page-only (not saved).'));
+  await vi.waitFor(() => expect(pending.app.querySelector('[data-analysis-status]')?.textContent).toBe('1 possible signal found. 1 saved · 0 page-only.'));
 });
 
 it('explains unsupported local HTML without generic reload advice or claiming Chrome access is enough', async () => {
   const popup = await renderPopup({ ok: false, error: 'local-file-unavailable' });
-  expect(popup.querySelector('[data-analysis-status]')?.textContent).toBe('Downloaded HTML requires explicit current-document approval. Reopen the toolbar popup and use the Downloaded HTML controls; Chrome file access alone is not approval.');
+  expect(popup.querySelector('[data-analysis-status]')?.textContent).toBe('Downloaded HTML requires the local-file Analyze flow. Chrome file access alone is not approval.');
   expect(popup.querySelector('[data-analysis-status]')?.textContent).not.toMatch(/reload|try again/i);
 });
 
 it('uses the exact zero and plural successful finding statuses', async () => {
   const zero = await renderPopup({ ok: true, version: 2, status: 'supported', findingCount: 0, savedCount: 0, pageOnlyCount: 0 });
-  expect(zero.querySelector('[role="status"]')?.textContent).toBe('No matching signals in inspected content. This is not a safety guarantee. 0 saved; 0 page-only (not saved).');
-  expect(zero.querySelector('header')?.textContent).toContain('Accessible top-level English checkout text only.');
+  expect(zero.querySelector('[data-analysis-status]')?.textContent).toBe('No matching signals found. Not a safety guarantee. 0 saved · 0 page-only.');
+  expect(zero.querySelector('footer')?.textContent).toContain('English checkouts');
 
   const plural = await renderPopup({ ok: true, version: 2, status: 'supported', findingCount: 2, savedCount: 2, pageOnlyCount: 0 });
-  expect(plural.querySelector('[role="status"]')?.textContent).toBe('2 possible signals found. 2 saved; 0 page-only (not saved).');
+  expect(plural.querySelector('[data-analysis-status]')?.textContent).toBe('2 possible signals found. 2 saved · 0 page-only.');
 });
 
 it('uses a neutral unsupported checkout message without implying a language failure', async () => {
   const app = await renderPopup({ ok: true, version: 2, status: 'unsupported-context', findingCount: 0, savedCount: 0, pageOnlyCount: 0 });
-  expect(app.querySelector('[role="status"]')?.textContent).toBe('This isn’t a supported checkout page. Open a checkout page to use Analyze.');
+  expect(app.querySelector('[data-analysis-status]')?.textContent).toBe('Not a supported checkout page. Open a checkout page to analyze.');
 });
 
 it('uses the exact restricted-page status', async () => {
   const app = await renderPopup({ ok: false, error: 'restricted-page' });
-  expect(app.querySelector('[role="status"]')?.textContent).toBe('Chrome does not allow ClearChoice to analyze this page.');
+  expect(app.querySelector('[data-analysis-status]')?.textContent).toBe('Chrome does not allow ClearChoice to analyze this page.');
 });
 
 it('uses the exact generic injection failure status', async () => {
   const app = await renderPopup({ ok: false, error: 'injection-failed' });
-  expect(app.querySelector('[role="status"]')?.textContent).toBe('ClearChoice could not analyze this tab. Reload it and try again.');
+  expect(app.querySelector('[data-analysis-status]')?.textContent).toBe('Could not analyze this tab. Reload it and try again.');
 });
 
 it('uses active current-tab injection for Restore without analyzing again', async () => {
@@ -668,12 +668,12 @@ it.each(['enabled', 'unavailable', 'navigation', 'permission failure'])('recover
     expect(remove).not.toHaveBeenCalled();
     expect(sendMessage.mock.calls.filter(([message]) => message.type === 'CLEARCHOICE_SITE_STATUS')).toHaveLength(1);
   } else {
-    await vi.waitFor(() => expect(status.textContent).toContain(outcome === 'enabled' ? 'Detection enabled' : 'completion is unknown'));
+    await vi.waitFor(() => expect(status.textContent).toContain(outcome === 'enabled' ? 'On for supported' : 'Could not confirm activation'));
     expect(status.textContent).not.toContain('remains off');
     expect(enable.disabled).toBe(true);
     if (outcome === 'permission failure') expect(status.textContent).toContain('Chrome settings');
     else expect(disable.disabled).toBe(false);
-    if (outcome === 'unavailable') expect(status.textContent).toContain('browser site access remains');
+    if (outcome === 'unavailable') expect(status.textContent).toContain('Chrome access remains');
   }
   expect(sendMessage.mock.calls.filter(([message]) => message.type === 'CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION')).toHaveLength(1);
 });
@@ -701,7 +701,7 @@ it('keeps navigation invalidation when the enable caller receives an old tab sna
   const disable = document.querySelector<HTMLButtonElement>('[data-action="site-disable"]')!;
   const status = document.querySelector('[data-site-status]')!;
   // The final initialization status is rendered only after its sameSite lookup completes.
-  await vi.waitFor(() => expect(status.textContent).toBe('Detection off; no browser site access.'));
+  await vi.waitFor(() => expect(status.textContent).toBe('Off. Turn On to allow ClearChoice on this site.'));
   expect(enable.disabled).toBe(false);
   get.mockImplementationOnce(() => new Promise((resolve) => { finishLookup = resolve; }));
   enable.click();
@@ -713,7 +713,7 @@ it('keeps navigation invalidation when the enable caller receives an old tab sna
   // Drain the caller continuation, including its finally block, before checking the UI.
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(status.textContent).toContain('Active tab changed');
-  expect(status.textContent).not.toContain('Detection enabled');
+  expect(status.textContent).not.toContain('On for supported');
   expect(enable.disabled).toBe(true); expect(disable.disabled).toBe(true);
   enable.click(); disable.click();
   expect(sendMessage.mock.calls.filter(([message]) => message.type.startsWith('CLEARCHOICE_SITE_')).map(([message]) => message)).toEqual([
@@ -732,7 +732,7 @@ it('distinguishes an enabled preference from missing browser permission', async 
   await import('./main');
   await vi.waitFor(() => expect(document.querySelector('[data-site-status]')?.textContent).not.toContain('Checking'));
   expect(document.querySelector('[data-site-origin]')?.textContent).toBe('https://a.test');
-  expect(document.querySelector('[data-site-status]')?.textContent).toContain('browser site access is absent');
+  expect(document.querySelector('[data-site-status]')?.textContent).toContain('Chrome access was removed');
   expect(document.querySelector('[data-site-status]')?.textContent).not.toContain('access granted');
 });
 

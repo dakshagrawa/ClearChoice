@@ -53,7 +53,7 @@ it('keeps saved subscription create, edit and delete available in the real popup
   data.reviewHistory = [{ id: 'f_off', origin: 'https://merchant.test', kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Monthly plan $10.00', opaqueFingerprint: 'a'.repeat(64), ordinal: 1, firstSeen: timestamp, latestSeen: timestamp, status: 'needs-review' }];
   document.body.innerHTML = '<div id="app"></div>';
   await import('./main');
-  await vi.waitFor(() => expect(document.querySelector('[data-policy-status]')?.textContent).toContain('Global Off'));
+  await vi.waitFor(() => expect(document.querySelector('[data-policy-status]')?.textContent).toContain('paused'));
   const root = document.querySelector<HTMLElement>('[aria-label="Subscriptions"]')!;
   await vi.waitFor(() => expect(root.querySelector('[data-subscription-list]')?.getAttribute('aria-busy')).toBe('false'));
   click(root, 'add'); fill(root); submit(root);
@@ -66,8 +66,8 @@ it('keeps saved subscription create, edit and delete available in the real popup
   const mark = document.querySelector<HTMLButtonElement>('[data-action="review-mark"]')!;
   await vi.waitFor(() => expect(mark.disabled).toBe(false)); mark.click();
   await vi.waitFor(() => expect(document.querySelector('[data-review-id]')?.textContent).toContain('Reviewed'));
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   document.querySelector<HTMLButtonElement>('[data-action="review-delete"]')!.click();
+  document.querySelector<HTMLButtonElement>('[data-action="review-delete-confirm"]')!.click();
   await vi.waitFor(() => expect(data.reviewHistory).toEqual([]));
   expect(document.querySelector<HTMLButtonElement>('[data-action="analyze"]')!.disabled).toBe(true);
 });
@@ -237,8 +237,9 @@ it('switches suggestion sources without saving a detached old form or carrying o
   const source = { id: 'f_first', origin: 'https://merchant.test', kind: 'recurring-charge' as const, reason: 'price-cadence' as const, screenedExcerpt: 'Monthly plan $10.00', firstSeen: new Date().toISOString(), latestSeen: new Date().toISOString(), status: 'needs-review' as const };
   const control = document.createElement('button'); document.body.append(control);
   view.reviewAsSubscription(source, control); fill(root); const oldForm = root.querySelector('form')!;
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   view.reviewAsSubscription({ ...source, id: 'f_second', screenedExcerpt: 'Annual plan $20.00' }, control);
+  const discard = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-discard-confirm] button')).find(b => b.textContent === 'Discard changes')!;
+  discard.click();
   expect(root.textContent).toContain('Annual plan $20.00'); expect(root.textContent).not.toContain('Monthly plan $10.00');
   expect(root.querySelector<HTMLInputElement>('[name="merchant"]')!.value).toBe('');
   oldForm.dispatchEvent(new Event('submit', { cancelable: true }));
@@ -467,12 +468,14 @@ it('requires discard approval before replacing a dirty editor and preserves cust
   value(root, 'cadence', 'custom'); value(root, 'customDescription', 'Every six weeks');
   value(root, 'cadence', 'monthly'); value(root, 'cadence', 'custom');
   expect(root.querySelector<HTMLInputElement>('[name="customDescription"]')!.value).toBe('Every six weeks');
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-  click(root, 'add'); expect(confirm).toHaveBeenCalled();
+  click(root, 'add');
+  const keep = root.querySelector<HTMLButtonElement>('[data-discard-keep]')!;
+  expect(keep).not.toBeNull();
+  keep.click();
   expect(root.querySelector<HTMLInputElement>('[name="merchant"]')!.value).toBe('  Acme  ');
-  confirm.mockReturnValue(true); click(root, 'add');
+  click(root, 'add');
+  Array.from(root.querySelectorAll<HTMLButtonElement>('[data-discard-confirm] button')).find(b => b.textContent === 'Discard changes')!.click();
   expect(root.querySelector<HTMLInputElement>('[name="merchant"]')!.value).toBe('');
-  confirm.mockRestore();
 });
 
 it('announces saving immediately and marks its editor busy', async () => {
@@ -489,13 +492,17 @@ it.each(['edit', 'delete', 'observation'])('keeps dirty input when %s replacemen
   click(root, 'edit'); value(root, 'merchant', 'Unsaved change');
   const originalForm = root.querySelector('form'); const snapshot = structuredClone(data);
   const source = { id: 'f_new', origin: 'https://merchant.test', kind: 'recurring-charge' as const, reason: 'price-cadence' as const, screenedExcerpt: 'Monthly plan $10.00', firstSeen: new Date().toISOString(), latestSeen: new Date().toISOString(), status: 'needs-review' as const };
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const replace = () => action === 'observation' ? view.reviewAsSubscription(source, root.querySelector('button')!) : click(root, action);
   const calls = sendMessage.mock.calls.length;
   replace(); expect(root.querySelector('form')).toBe(originalForm);
+  const keep = root.querySelector<HTMLButtonElement>('[data-discard-keep]')!;
+  expect(keep).not.toBeNull();
+  keep.click();
   expect(root.querySelector<HTMLInputElement>('[name="merchant"]')!.value).toBe('Unsaved change');
-  expect(confirm).toHaveBeenCalledOnce(); expect(sendMessage.mock.calls).toHaveLength(calls);
-  confirm.mockReturnValue(true); replace(); expect(originalForm?.isConnected).toBe(false);
+  expect(sendMessage.mock.calls).toHaveLength(calls);
+  replace();
+  Array.from(root.querySelectorAll<HTMLButtonElement>('[data-discard-confirm] button')).find(b => b.textContent === 'Discard changes')!.click();
+  expect(originalForm?.isConnected).toBe(false);
   expect(data).toEqual(snapshot); expect(sendMessage.mock.calls).toHaveLength(calls);
 });
 

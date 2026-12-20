@@ -42,9 +42,9 @@ it.each(['on', 'off'] as const)('ignores an old startup policy read after newer 
   const p = await mount('unset', undefined, new Promise((done) => { resolve = done; }));
   expect(p.button('analyze').disabled).toBe(true);
   p.button(`policy-${global}`).click(); await settle();
-  expect(document.querySelector('[data-policy-status]')?.textContent).toContain(global === 'off' ? 'Global Off' : 'Global On');
+  expect(document.querySelector('[data-policy-status]')?.textContent).toContain(global === 'off' ? 'paused' : 'Global On');
   resolve(reply(createDefaultConsentPolicy())); await settle();
-  expect(document.querySelector('[data-policy-status]')?.textContent).toContain(global === 'off' ? 'Global Off' : 'Global On');
+  expect(document.querySelector('[data-policy-status]')?.textContent).toContain(global === 'off' ? 'paused' : 'Global On');
   expect(p.button('analyze').disabled).toBe(global === 'off');
 });
 it('never re-enables Analyze or publishes stale findings after confirmed Off during analysis', async () => {
@@ -57,7 +57,6 @@ it('never re-enables Analyze or publishes stale findings after confirmed Off dur
 });
 it('retains future opt-in and exclusions across Off and explicit On without granting this site', async () => {
   const p = await mount('on', 'exclude');
-  document.querySelector<HTMLElement>('.policy-settings summary')!.click();
   document.querySelector<HTMLInputElement>('[data-policy-future]')!.click(); await settle();
   p.button('policy-off').click(); await settle();
   expect(document.querySelector<HTMLInputElement>('[data-policy-future]')!.disabled).toBe(true);
@@ -69,11 +68,11 @@ it('retains future opt-in and exclusions across Off and explicit On without gran
 });
 it.each(['unset', 'on', 'off'] as const)('renders explicit %s policy and preserves saved local controls', async (global) => {
   const p = await mount(global);
-  expect(document.querySelector('[data-policy-status]')?.textContent).toContain(global === 'unset' ? 'Not set up' : global === 'off' ? 'Global Off' : 'Global On');
+  expect(document.querySelector('[data-policy-status]')?.textContent).toContain(global === 'unset' ? 'Ask per site' : global === 'off' ? 'paused' : 'Global On');
   expect(p.button('analyze').disabled).toBe(global === 'off');
   expect(p.button('restore').disabled).toBe(global === 'off');
   expect(p.button('site-enable').disabled).toBe(global === 'off');
-  if (global === 'off') expect(document.querySelector('[data-analysis-status]')?.textContent).toContain('Global Off');
+  if (global === 'off') expect(document.querySelector('[data-analysis-status]')?.textContent).toContain('paused');
   p.button('site-enable').click();
   if (global === 'off') expect(p.sendMessage.mock.calls.some(([m]) => String(m.type).startsWith('CLEARCHOICE_SITE_ENABLE'))).toBe(false);
   document.querySelector<HTMLButtonElement>('[data-subscription-action="add"]')!.click();
@@ -82,7 +81,6 @@ it.each(['unset', 'on', 'off'] as const)('renders explicit %s policy and preserv
 it('requires separate Global On before exact one-field future approval, and never writes on browser setup', async () => {
   const p = await mount();
   const future = document.querySelector<HTMLInputElement>('[data-policy-future]')!;
-  document.querySelector<HTMLElement>('.policy-settings summary')!.click();
   expect(future.checked).toBe(false); expect(future.disabled).toBe(true);
   p.button('browser-access').click(); await settle();
   expect(p.sendMessage.mock.calls.filter(([m]) => m.type === 'CLEARCHOICE_POLICY_SET')).toHaveLength(0);
@@ -96,7 +94,7 @@ it('requires separate Global On before exact one-field future approval, and neve
 });
 it.each(['exclude', 'legacy-blocked'] as const)('shows %s and allows deliberate fresh Enable', async (decision) => {
   const p = await mount('on', decision);
-  expect(document.querySelector('[data-policy-site]')?.textContent).toContain(decision === 'exclude' ? 'Excluded' : 'Legacy approval blocked');
+  expect(document.querySelector('[data-policy-site]')?.textContent).toContain(decision === 'exclude' ? 'excluded' : 'incomplete');
   expect(p.button('analyze').disabled).toBe(true);
   p.button('site-enable').click(); await settle();
   expect(p.button('analyze').disabled).toBe(false);
@@ -105,7 +103,7 @@ it('Disable writes an exclusion even without a grant or permission', async () =>
   const p = await mount('on'); expect(p.button('site-disable').disabled).toBe(false);
   p.button('site-disable').click(); await settle();
   expect(p.sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_SITE_REVOKE', origin: 'https://a.test' });
-  expect(document.querySelector('[data-policy-site]')?.textContent).toContain('Excluded');
+  expect(document.querySelector('[data-policy-site]')?.textContent).toContain('excluded');
 });
 it.each(['lost acknowledgement', 'malformed', 'revocation-unsafe', 'readback failure', 'readback mismatch'])('fails closed with truthful unavailable policy after %s', async (failure) => {
   const p = await mount('on');
@@ -118,7 +116,7 @@ it.each(['lost acknowledgement', 'malformed', 'revocation-unsafe', 'readback fai
   });
   p.button('policy-off').click(); await settle();
   expect(p.button('analyze').disabled).toBe(true); expect(p.button('site-enable').disabled).toBe(true);
-  expect(document.querySelector('[data-policy-status]')?.textContent).toContain(failure === 'revocation-unsafe' ? 'unsafe' : 'unavailable');
+  expect(document.querySelector('[data-policy-status]')?.textContent).toContain(failure === 'revocation-unsafe' ? 'Could not confirm Global Off' : 'unavailable');
   expect(document.querySelector('[data-policy-status]')?.textContent).not.toContain('Global Off —');
 });
 it('does not keep claiming Off after an unconfirmed On completion', async () => {
@@ -178,11 +176,11 @@ it.each([true, false, null])('combined policy/site outage offers only confirmed 
   for (const action of ['analyze', 'restore', 'site-enable']) { expect(p.button(action).disabled).toBe(true); p.button(action).click(); }
   expect(p.sendMessage.mock.calls.some(([m]) => ['CLEARCHOICE_ANALYZE', 'CLEARCHOICE_RESTORE', 'CLEARCHOICE_SITE_ENABLE'].includes(String(m.type)))).toBe(false);
   if (access === true) {
-    expect(document.querySelector('[data-site-status]')?.textContent).toContain('Use Disable');
+    expect(document.querySelector('[data-site-status]')?.textContent).toContain('Use Remove access');
     p.contains.mockResolvedValue(false); p.button('site-disable').click(); await settle();
     expect(p.remove).toHaveBeenCalledExactlyOnceWith({ origins: ['https://a.test/*'] });
     expect(p.sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_SITE_REVOKE', origin: 'https://a.test' });
-    expect(document.querySelector('[data-site-status]')?.textContent).toContain('browser site access removed');
+    expect(document.querySelector('[data-site-status]')?.textContent).toContain('Chrome access is removed');
     expect(document.querySelector('[data-site-status]')?.textContent).toContain('could not be confirmed');
     expect(document.querySelector('[data-site-status]')?.textContent).not.toContain('Detection disabled');
     expect(p.button('site-disable').disabled).toBe(true);
@@ -195,7 +193,7 @@ it.each(['query', 'get'] as const)('blocks actual manual dispatch until initial 
   expect(p.sendMessage.mock.calls.some(([m]) => ['CLEARCHOICE_ANALYZE', 'CLEARCHOICE_RESTORE'].includes(String(m.type)))).toBe(false);
   pending.resolve((boundary === 'query' ? [{ id: 42 }] : { id: 42, url: 'https://a.test' }) as never); await settle();
   expect(p.button('analyze').disabled).toBe(true); expect(p.button('restore').disabled).toBe(true);
-  expect(document.querySelector('[data-policy-site]')?.textContent).toContain('Excluded');
+  expect(document.querySelector('[data-policy-site]')?.textContent).toContain('excluded');
 });
 it.each(['query', 'get'] as const)('invalidates initial %s on tab activation and ignores stale original-tab navigation', async (boundary) => {
   const pending = deferred<never>(); const p = await mountIdentityProbe({ [boundary]: pending.promise });
@@ -214,7 +212,7 @@ it.each(['chrome://settings', 'file:///checkout.html'])('preserves deliberate un
   const pending = deferred<unknown>(); const p = await mountIdentityProbe({ get: pending.promise, url });
   expect(p.button('analyze').disabled).toBe(true); pending.resolve({ id: 42, url }); await settle();
   expect(p.button('analyze').disabled).toBe(false); p.button('analyze').click(); await settle();
-  expect(document.querySelector('[data-analysis-status]')?.textContent).toContain(url.startsWith('file:') ? 'Select Analyze for this downloaded document' : 'Chrome does not allow');
+  expect(document.querySelector('[data-analysis-status]')?.textContent).toContain(url.startsWith('file:') ? 'Select Analyze this page to check this document locally.' : 'Chrome does not allow');
   if (url.startsWith('file:')) expect(document.querySelector('[data-file-analyze]')).toBeNull();
 });
 it('does not reopen manual actions after Off while lookup is pending', async () => {
@@ -252,7 +250,7 @@ it.each([true, false, null])('reports unconfirmed application revocation separat
   expect(p.remove).toHaveBeenCalledExactlyOnceWith({ origins: ['https://a.test/*'] });
   expect(p.sendMessage.mock.calls.filter(([m]) => m.type === 'CLEARCHOICE_SITE_REVOKE')).toHaveLength(1);
   expect(document.querySelector('[data-site-status]')?.textContent).not.toContain('Detection disabled');
-  expect(document.querySelector('[data-site-status]')?.textContent).toContain(access === false ? 'browser site access removed' : access === true ? 'Revocation incomplete' : 'Revocation could not be confirmed');
+  expect(document.querySelector('[data-site-status]')?.textContent).toContain(access === false ? 'Chrome access is removed' : access === true ? 'Revocation incomplete' : 'Revocation could not be confirmed');
   for (const action of ['analyze', 'restore', 'site-enable']) expect(p.button(action).disabled).toBe(true);
 });
 it('ignores stale original-tab updates once a different initial target has resolved', async () => {

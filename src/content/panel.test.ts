@@ -223,3 +223,28 @@ it('keeps the disclosure accessible label exact in both states',()=>{
  const panel=renderPanel(result,()=>undefined);const button=panel.shadowRoot!.querySelector<HTMLButtonElement>('[data-finding-disclosure]')!;
  expect(button.getAttribute('aria-label')).toBe(result.findings[0].title);button.click();expect(button.getAttribute('aria-label')).toBe(result.findings[0].title);button.click();expect(button.getAttribute('aria-label')).toBe(result.findings[0].title);
 });
+
+it('displays a compact figure cue pill, single-line preview, and temporary Highlighted on page feedback', () => {
+  const show = vi.fn().mockReturnValue(true);
+  const panel = renderPanel({
+    findings: [{
+      id: 'finding-cue',
+      kind: 'recurring-charge',
+      reason: 'price-cadence',
+      severity: 'notice',
+      title: 'Possible recurring charge',
+      explanation: 'Review the schedule and amount.',
+      evidence: 'Membership billed at $19.99 per month after trial.',
+      selector: 'p:nth-of-type(1)',
+    }],
+  }, vi.fn(), [], show);
+  const root = panel.shadowRoot!;
+  expect(root.querySelector('.cc-cue')?.textContent).toBe('$19.99/mo');
+  expect(root.querySelector('.disclosure-preview')?.textContent).toContain('$19.99 per month');
+  const disclosure = root.querySelector<HTMLButtonElement>('[data-finding-disclosure]')!;
+  disclosure.click();
+  const action = root.querySelector<HTMLButtonElement>('[data-show-on-page]')!;
+  action.click();
+  expect(show).toHaveBeenCalledWith('finding-cue');
+  expect(action.textContent).toBe('Highlighted on page');
+});

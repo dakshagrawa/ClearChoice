@@ -20,10 +20,10 @@ export function extractSummaryCue(kind: string, screenedText: string): string | 
     if (withCadence) {
       return withCadence[0]
         .replace(/\s+/g, ' ')
+        .replace(/\s*(?:per month|\/month)\b/i, '/mo')
+        .replace(/\s*(?:per week|\/week)\b/i, '/wk')
+        .replace(/\s*(?:per year|\/year)\b/i, '/yr')
         .replace(/\s*\/\s*/g, '/')
-        .replace(/\bper month\b|\/month\b/i, '/mo')
-        .replace(/\bper week\b|\/week\b/i, '/wk')
-        .replace(/\bper year\b|\/year\b/i, '/yr')
         .trim();
     }
     const price = screenedText.match(/[$€£]\s*\d+(?:[.,]\d{1,2})?|\b\d+(?:[.,]\d{1,2})?\s*(?:USD|EUR|GBP)\b/i);

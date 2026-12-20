@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { createDefaultConsentPolicy } from '../shared/consent-policy';
 
-it('puts useful results before secondary settings and exposes critical policy state', async () => {
+it('puts primary page controls in the first tab and exposes critical paused state', async () => {
   vi.resetModules(); document.body.innerHTML = '<div id="app"></div>';
   const policy = createDefaultConsentPolicy(); policy.global = 'off';
   vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async (m: {type: string}) => {
@@ -13,24 +13,25 @@ it('puts useful results before secondary settings and exposes critical policy st
   await import('./main');
   const settings = document.querySelector<HTMLDetailsElement>('[data-secondary-settings]')!;
   expect(settings).not.toBeNull(); expect(settings.open).toBe(false);
-  const review = document.querySelector('#review-heading')!;
-  const subscriptions = document.querySelector('[aria-label="Subscriptions"]')!;
-  expect(review.compareDocumentPosition(subscriptions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(subscriptions.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  await vi.waitFor(() => expect(document.querySelector('[data-critical-status]')?.textContent).toContain('Global Off'));
+  const pageTab = document.querySelector<HTMLButtonElement>('#tab-page')!;
+  const reviewTab = document.querySelector<HTMLButtonElement>('#tab-review')!;
+  const savedTab = document.querySelector<HTMLButtonElement>('#tab-subscriptions')!;
+  const settingsTab = document.querySelector<HTMLButtonElement>('#tab-settings')!;
+  expect(pageTab.getAttribute('aria-selected')).toBe('true');
+  expect(reviewTab.compareDocumentPosition(savedTab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(savedTab.compareDocumentPosition(settingsTab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await vi.waitFor(() => expect(document.querySelector('[data-critical-status]')?.textContent).toContain('paused'));
   expect(document.querySelector('[data-critical-status]')?.closest('details:not([open])')).toBeNull();
   const analysisStatus = document.querySelector<HTMLElement>('[data-analysis-status]')!;
   expect(analysisStatus.hidden).toBe(true);
   expect(document.querySelector('[data-critical-status]')!.textContent!.length).toBeLessThan(100);
-  const shortcut = document.querySelector<HTMLButtonElement>('[data-action="open-settings"]')!;
-  expect(shortcut).not.toBeNull();
-  shortcut.click();
-  expect(settings.open).toBe(true);
-  expect(document.activeElement).toBe(document.querySelector('[data-action="policy-on"]'));
+  settingsTab.click();
+  expect(document.querySelector<HTMLElement>('#panel-settings')!.hidden).toBe(false);
+  expect(document.querySelector<HTMLButtonElement>('[data-action="policy-on"]')?.disabled).toBe(false);
 });
 
 
-it('exposes unknown policy and lets the user open the access remedy', async () => {
+it('exposes unknown policy and lets the user open the access remedy in Settings', async () => {
   vi.resetModules(); document.body.innerHTML = '<div id="app"></div>';
   const sendMessage = vi.fn(async (m: {type: string}) => {
     if (m.type === 'CLEARCHOICE_POLICY_GET') return { ok: false, error: 'request-failed' };
@@ -49,9 +50,8 @@ it('exposes unknown policy and lets the user open the access remedy', async () =
   expect(document.querySelector('[data-browser-error]')?.closest('details')).toBeNull();
   expect(document.querySelector<HTMLButtonElement>('[data-action="analyze"]')!.disabled).toBe(true);
   expect(document.querySelector<HTMLButtonElement>('[data-action="site-enable"]')!.disabled).toBe(true);
-  document.querySelector<HTMLButtonElement>('[data-action="open-settings"]')!.click();
-  expect(settings.open).toBe(true);
-  expect(document.activeElement).toBe(settings.querySelector('summary'));
+  document.querySelector<HTMLButtonElement>('#tab-settings')!.click();
+  settings.open = true;
   const remedy = document.querySelector<HTMLButtonElement>('[data-action="browser-access"]')!;
   await vi.waitFor(() => expect(remedy.disabled).toBe(false));
   remedy.click();
@@ -80,7 +80,7 @@ it('reports successful Analyze exactly and preserves a mounted manual editor', a
   analyze.click();
   expect(document.querySelector('[data-analysis-status]')?.textContent).toBe('Analyzing this tab locally…');
   resolveAnalyze({ ok: true, version: 2, status: 'supported', findingCount: 0, savedCount: 0, pageOnlyCount: 0 });
-  await vi.waitFor(() => expect(document.querySelector('[data-analysis-status]')?.textContent).toBe('No matching signals in inspected content. This is not a safety guarantee. 0 saved; 0 page-only (not saved).'));
+  await vi.waitFor(() => expect(document.querySelector('[data-analysis-status]')?.textContent).toBe('No matching signals found. Not a safety guarantee. 0 saved · 0 page-only.'));
   expect(document.querySelector('[name="merchant"]')).toBe(merchant);
   expect(merchant.value).toBe('Draft');
 });

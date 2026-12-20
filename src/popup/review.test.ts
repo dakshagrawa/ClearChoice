@@ -103,9 +103,9 @@ it('prevents earlier overlapping reads from overwriting a newer response and ren
 it.each(['review-mark', 'review-delete'])('keeps records unchanged during %s failure and disables duplicate mutations', async (action) => {
   let finish!: (value: unknown) => void;
   const send = await setup((message) => message.type === 'CLEARCHOICE_REVIEW_LIST' ? page() : new Promise((resolve) => { finish = resolve; }));
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   await vi.waitFor(() => expect(document.querySelector('[data-review-id]')).not.toBeNull());
   button(action).click();
+  if (action === 'review-delete') button('review-delete-confirm').click();
   expect(button(action).disabled).toBe(true);
   expect(button('review-refresh').disabled).toBe(true);
   expect(document.querySelector('[data-review-id]')).not.toBeNull();
@@ -117,7 +117,7 @@ it.each(['review-mark', 'review-delete'])('keeps records unchanged during %s fai
   expect(button(action).disabled).toBe(false);
 });
 
-it('does not delete when confirmation is cancelled; successful mark and delete read back the first page', async () => {
+it('does not delete when inline confirmation is cancelled; successful mark and delete read back the first page', async () => {
   let records = [item()];
   const send = await setup((message) => {
     if (message.type === 'CLEARCHOICE_REVIEW_LIST') return { ...page(records), needsReviewCount: records.filter((entry) => entry.status === 'needs-review').length };
@@ -125,16 +125,16 @@ it('does not delete when confirmation is cancelled; successful mark and delete r
     if (message.type === 'CLEARCHOICE_REVIEW_DELETE') records = [];
     return { ok: true };
   });
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   await vi.waitFor(() => expect(document.querySelector('[data-review-id]')).not.toBeNull());
   button('review-delete').click();
+  button('review-delete-cancel').click();
   expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'CLEARCHOICE_REVIEW_DELETE' }));
   button('review-mark').click();
   await vi.waitFor(() => expect(document.querySelector('[data-review-id]')?.textContent).toContain('Reviewed'));
   expect(send).toHaveBeenCalledWith({ type: 'CLEARCHOICE_REVIEW_MARK', version: 1, id: 'legacy-record' });
   expect(button('review-mark').disabled).toBe(true);
-  confirm.mockReturnValue(true);
   button('review-delete').click();
+  button('review-delete-confirm').click();
   await vi.waitFor(() => expect(document.querySelector('[data-review-status]')?.textContent).toBe('No retained observations.'));
   expect(send).toHaveBeenLastCalledWith({ type: 'CLEARCHOICE_REVIEW_LIST', version: 1, offset: 0, limit: 100 });
 });
@@ -233,11 +233,11 @@ it('resets pagination to the first page after deleting from a later page', async
     if (message.type === 'CLEARCHOICE_REVIEW_DELETE') { records = records.filter((record) => record.id !== message.id); return { ok: true }; }
     return page(records.slice(Number(message.offset), Number(message.offset) + 100), records.length, Number(message.offset));
   });
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   await vi.waitFor(() => expect(document.querySelectorAll('[data-review-id]')).toHaveLength(100));
   button('review-next').click();
   await vi.waitFor(() => expect(document.querySelector('[data-review-id="record-100"]')).not.toBeNull());
   button('review-delete').click();
+  button('review-delete-confirm').click();
   await vi.waitFor(() => expect(document.querySelector('[data-review-id="record-0"]')).not.toBeNull());
   expect(send).toHaveBeenLastCalledWith({ type: 'CLEARCHOICE_REVIEW_LIST', version: 1, offset: 0, limit: 100 });
 });
@@ -256,7 +256,8 @@ it('loads local review history independently of unavailable site detection and n
   expect(record?.textContent).toContain('Needs review');
   expect(document.body.textContent).toContain('not confirmed subscriptions');
   expect(send.mock.calls.every(([message]) => readOnlyMessage(message))).toBe(true);
-  expect(button('analyze')).toBe(document.querySelector('button'));
+  expect(button('analyze')).not.toBeNull();
+  expect(document.querySelector('#tab-page')?.getAttribute('aria-selected')).toBe('true');
 });
 
 it('stages shorter retention with cancel and applies only the confirmed exact policy', async () => {

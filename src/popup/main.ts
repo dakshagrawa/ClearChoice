@@ -305,6 +305,10 @@ function policyUnavailable(unsafe = false): void {
   policyStatus.textContent = unsafe
     ? 'Could not confirm Global Off. Remove website access in Chrome settings before restarting.'
     : 'Analysis settings unavailable. Analysis is paused until settings can be confirmed.';
+  status.hidden = false;
+  if (status.textContent?.startsWith('ClearChoice is paused')) {
+    status.textContent = 'Analysis settings unavailable.';
+  }
 }
 
 function publishPolicy(value: ConsentPolicy): void {
@@ -314,13 +318,15 @@ function publishPolicy(value: ConsentPolicy): void {
     policyStatus.hidden = false;
     policyStatus.className = 'cc-callout';
     policyStatus.textContent = 'ClearChoice is paused. Turn protection On to analyze pages.';
+    status.hidden = true;
     status.textContent = 'ClearChoice is paused.';
   } else {
     policyStatus.hidden = true;
+    status.hidden = false;
     policyStatus.textContent = value.global === 'unset'
       ? 'Ask per site by default.'
       : `Global On — ${value.futureSites === 'approve' ? 'future browser-permitted sites approved automatically' : 'ask per site'}.`;
-    if (status.textContent?.startsWith('ClearChoice is paused')) {
+    if (status.textContent?.startsWith('ClearChoice is paused') || status.textContent === 'Analysis settings unavailable.') {
       status.textContent = 'Analyze this tab locally.';
     }
   }

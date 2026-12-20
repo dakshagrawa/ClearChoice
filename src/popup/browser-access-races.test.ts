@@ -52,9 +52,9 @@ async function mount(initiallyPermitted = false) {
   });
   await import('./main');
   const button = (action: string) => document.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!;
-  const section = document.querySelector<HTMLElement>('[aria-label="Site detection"]')!;
+  const section = document.querySelector<HTMLElement>('[aria-label="Current site detection"]')!;
   const status = document.querySelector<HTMLElement>('[data-site-status]')!;
-  await vi.waitFor(() => expect(status.textContent).toContain('Detection off;'));
+  await vi.waitFor(() => expect(status.textContent).toContain('Off.'));
   await settle();
   const publication = vi.spyOn(section, 'setAttribute');
   return {
@@ -84,7 +84,7 @@ it('confirms durable Disable when exact removal hides the unchanged tab URL with
   });
   popup.button('site-disable').click();
   await settle();
-  expect(popup.status.textContent).toContain('Detection disabled and browser site access removed for https://a.test.');
+  expect(popup.status.textContent).toContain('Detection disabled and Chrome site access removed');
   expect(document.querySelector('[data-policy-status]')!.textContent).not.toContain('unavailable');
   expect(popup.button('analyze').disabled).toBe(true);
   expect(popup.button('site-enable').disabled).toBe(true);
@@ -97,7 +97,7 @@ it('reports confirmed application revocation and a Chrome-settings remedy when r
   popup.contains.mockResolvedValue(true);
   popup.remove.mockImplementationOnce(async () => { popup.get.mockResolvedValue({ id: 42, status: 'complete' }); return false; });
   popup.button('site-disable').click(); await settle();
-  expect(popup.status.textContent).toContain('Detection disabled; browser site access remains');
+  expect(popup.status.textContent).toContain('Detection disabled; Chrome site access remains');
   expect(popup.status.textContent).toContain('Chrome settings');
   expect(popup.status.textContent).not.toContain('Active tab changed');
   popup.button('site-disable').click(); await settle();
@@ -163,7 +163,7 @@ it.each([
   popup.setOperation(() => Promise.resolve(siteResponse(!disabling, !disabling)));
   popup.button(action).click();
   await settle();
-  const confirmed = disabling ? 'Detection disabled and browser site access removed' : 'Detection enabled for';
+  const confirmed = disabling ? 'Detection disabled and Chrome site access removed' : 'On for supported';
   expect(popup.status.textContent).toContain(confirmed);
   expect(popup.section.getAttribute('aria-busy')).toBe('false');
   expect(popup.button('site-enable').disabled).toBe(!disabling);
@@ -178,7 +178,7 @@ it.each([
   expect(popup.status.textContent).toContain(confirmed);
   expect(popup.button('site-enable').disabled).toBe(!disabling);
   expect(popup.button('site-disable').disabled).toBe(disabling);
-  expect(document.querySelector('[data-browser-access-status]')!.textContent).toContain('is available');
+  expect(document.querySelector('[data-browser-access-status]')!.textContent).toContain('is granted');
 });
 
 it.each(['site-enable', 'site-disable'] as const)('skips onboarding site status refresh while %s is already busy', async (action) => {
@@ -196,10 +196,10 @@ it.each(['site-enable', 'site-disable'] as const)('skips onboarding site status 
   expect(popup.publication).not.toHaveBeenCalled();
   expect(popup.button('site-enable').disabled).toBe(true);
   expect(popup.button('site-disable').disabled).toBe(true);
-  expect(document.querySelector('[data-browser-access-status]')!.textContent).toContain('is available');
+  expect(document.querySelector('[data-browser-access-status]')!.textContent).toContain('is granted');
   operation.resolve(siteResponse(!disabling, !disabling));
   await settle();
-  expect(popup.status.textContent).toContain(disabling ? 'Detection disabled and browser site access removed' : 'Detection enabled for');
+  expect(popup.status.textContent).toContain(disabling ? 'Detection disabled and Chrome site access removed' : 'On for supported');
 });
 
 it.each(['updated', 'activated'] as const)('does not publish a matching stale tab snapshot after on%s invalidates the mounted popup', async (event) => {
@@ -221,7 +221,7 @@ it.each(['updated', 'activated'] as const)('does not publish a matching stale ta
   expect(popup.status.textContent).toContain('Active tab changed.');
   expect(popup.button('site-enable').disabled).toBe(true);
   expect(popup.button('site-disable').disabled).toBe(true);
-  expect(document.querySelector('[data-browser-access-status]')!.textContent).toContain('is available');
+  expect(document.querySelector('[data-browser-access-status]')!.textContent).toContain('is granted');
 });
 
 it.each([
