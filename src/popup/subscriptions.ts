@@ -252,7 +252,7 @@ export function mountSubscriptions(
               helpRegion.replaceChildren();
               const help = response.help;
               if (help.kind === 'none') {
-                helpRegion.textContent = 'No known provider site; check your billing provider.';
+                helpRegion.textContent = 'No known provider site; check your billing provider';
                 return;
               }
               const link = document.createElement('a');

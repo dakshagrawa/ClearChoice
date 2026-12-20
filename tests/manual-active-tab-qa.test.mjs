@@ -135,7 +135,7 @@ test.each([true, false])('fresh extracted runtime (headless=%s) executes isolate
     // Test callbacks are synthetic, NOT human evidence or a saved marker.
     selectPolicy: async popup => {
       originalPopup = popup;
-      await popup.evaluate(() => document.querySelector('[data-review-retention]').closest('details').querySelector('summary').click());
+      await popup.evaluate(() => document.querySelector('#tab-settings').click());
       expect(await popup.evaluate(() => {
         const select = document.querySelector('[data-review-retention]');
         return select.checkVisibility() && !select.disabled && select.value === 'never';
@@ -284,12 +284,10 @@ test('AUTOMATED ONLY: built native popup Chrome denial status disappears on clos
       await chrome.action.openPopup({ windowId: windows[0].id });
     });
     const url = new URL('/popup/index.html', worker.url()).href;
-    await waitForNativePopup(context, url, () => document.querySelector('[data-action="site-enable"]')?.disabled === false, undefined, { timeoutMs: 5000 });
+    await waitForNativePopup(context, url, () => document.querySelector('[data-action="site-toggle"]')?.disabled === false, undefined, { timeoutMs: 5000 });
     popup = await passiveNativePopup(context, url);
-    // The enabled control lives in collapsed settings; expose it before focusing.
-    await popup.evaluate(() => document.querySelector('[data-action="open-settings"]').click());
     expect(await popup.evaluate(() => {
-      const button = document.querySelector('[data-action="site-enable"]');
+      const button = document.querySelector('[data-action="site-toggle"]');
       button.focus();
       return document.activeElement === button && button.getClientRects().length > 0;
     })).toBe(true);
@@ -297,9 +295,9 @@ test('AUTOMATED ONLY: built native popup Chrome denial status disappears on clos
     expect(execFileSync('xdotool', ['getwindowname', focused], { encoding: 'utf8' })).toContain(title);
     // Actual trusted OS input and Chrome prompt cancellation, but automated only.
     execFileSync('xdotool', ['key', '--window', focused, 'Return'], { timeout: 5000 });
-    await waitForNativePopup(context, url, expected => document.querySelector('[data-site-status]')?.textContent === expected, `Requesting access to ${origin}…`, { timeoutMs: 5000 });
+    await waitForNativePopup(context, url, expected => document.querySelector('[data-site-status]')?.textContent === expected, 'Waiting for Chrome permission prompt…', { timeoutMs: 5000 });
     execFileSync('xdotool', ['key', 'Escape'], { timeout: 5000 });
-    const denied = `Access denied for ${origin}; detection remains off.`;
+    const denied = 'Permission denied. Detection remains off — you can turn it On anytime.';
     await waitForNativePopup(context, url, expected => document.querySelector('[data-site-status]')?.textContent === expected, denied, { timeoutMs: 5000 });
     expect(await worker.evaluate(async origin => ({ permitted: await chrome.permissions.contains({ origins: [origin + '/*'] }), scripts: (await chrome.scripting.getRegisteredContentScripts()).length }), origin)).toEqual({ permitted: false, scripts: 0 });
     let denialStage = false;
