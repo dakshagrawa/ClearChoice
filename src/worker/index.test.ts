@@ -2154,12 +2154,14 @@ it('transient protocol tracer: manual slash cadence is acknowledged page-only en
   expect(panel?.shadowRoot?.textContent).toMatch(/not saved/i);
   const row = panel!.shadowRoot!.querySelector('article')!;
   const disclosure = row.querySelector<HTMLButtonElement>('[data-finding-disclosure]')!;
-  const label = Array.from(row.querySelectorAll('p')).find(node => /not saved/i.test(node.textContent ?? ''))!;
-  expect(label.closest('[hidden]')).toBeNull();
+  expect(panel!.shadowRoot!.querySelector('.clearchoice-count')?.textContent).toMatch(/page-only/i);
   expect(disclosure.getAttribute('aria-expanded')).toBe('false');
   expect(row.querySelector<HTMLButtonElement>('[data-show-on-page]')!.disabled).toBe(false);
   disclosure.click();
   expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+  const label = row.querySelector('.cc-page-only-tag')!;
+  expect(label.textContent).toMatch(/not saved/i);
+  expect(label.closest('[hidden]')).toBeNull();
   expect(row.querySelector('.evidence')?.textContent).toContain('$12/mo');
   expect(JSON.stringify(state)).not.toContain('$12/mo');
   window.dispatchEvent(new Event('pagehide'));

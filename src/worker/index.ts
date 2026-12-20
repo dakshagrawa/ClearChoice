@@ -9,7 +9,7 @@ import { resolveCancellationGuide } from '../shared/guide-catalog';
 import { CLEARCHOICE_SUBSCRIPTION_HELP, CLEARCHOICE_SUBSCRIPTION_CONFIRM_FINDING, CLEARCHOICE_SUBSCRIPTION_LIST, CLEARCHOICE_SUBSCRIPTION_CREATE, CLEARCHOICE_SUBSCRIPTION_UPDATE, CLEARCHOICE_SUBSCRIPTION_DELETE } from '../shared/messages';
 import { canonicalOrigin } from '../shared/models';
 import { getDismissed, setDismissed, loadGrantState } from '../shared/storage';
-import { isCurrentActiveTab, isEnableTargetTabActive } from '../shared/tab-analysis';
+import { isCurrentActiveTab, isEnableTargetTabActive, queryActiveBrowserTab } from '../shared/tab-analysis';
 import { createWorkerStore, NonRetryableFindingError, ScanAuthorizationError } from './store';
 import { createGrantManager } from './grants';
 import { createTabBadges } from './badge';
@@ -52,8 +52,8 @@ async function fileCheckpoint(owner: FileOwner): Promise<boolean> {
   if (!fileLive(owner)) return false;
   const policy = await grants.policy();
   if (!fileLive(owner) || policy.global === 'off' || policy.generation !== owner.generation) return false;
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).then(tabs => tabs.map(({ id, windowId }) => ({ id, windowId })));
-  if (!fileLive(owner) || tab?.id !== owner.tabId || tab.windowId !== owner.windowId) return false;
+  const tab = await queryActiveBrowserTab().then(entry => entry ? { id: entry.id, windowId: entry.windowId } : undefined);
+  if (!fileLive(owner) || !tab || tab.id !== owner.tabId || tab.windowId !== owner.windowId) return false;
   const current = await chrome.tabs.get(owner.tabId!).then(({ id, windowId, url }) => ({ id, windowId, file: isFile(url) }));
   if (!fileLive(owner) || current.id !== owner.tabId || current.windowId !== owner.windowId || !current.file) return false;
   const allowed = await chrome.extension.isAllowedFileSchemeAccess();
@@ -75,7 +75,7 @@ async function prepareFile(owner: FileOwner): Promise<void> {
   const policy = await grants.policy();
   if (!fileLive(owner) || policy.global === 'off') throw new Error('Paused');
   owner.generation = policy.generation;
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).then(tabs => tabs.map(({ id, windowId }) => ({ id, windowId })));
+  const tab = await queryActiveBrowserTab().then(entry => entry ? { id: entry.id, windowId: entry.windowId } : undefined);
   if (!fileLive(owner) || tab?.id === undefined || tab.windowId === undefined) throw new Error('No target');
   owner.tabId = tab.id; owner.windowId = tab.windowId;
   for (const other of fileOwners) if (other !== owner && other.tabId === owner.tabId) retireFile(other);
@@ -584,8 +584,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     }
     if (request.type === CLEARCHOICE_SITE_STATUS || request.type === CLEARCHOICE_SITE_ENABLE) {
       const origin = request.origin as string;
-      let [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!active) [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const active = await queryActiveBrowserTab();
       if (active?.id === undefined || senderOrigin(active.url ?? (await chrome.tabs.get(active.id)).url) !== origin
         || !(await isCurrentActiveTab(active.id))) return { ok: false, error: 'request-failed' };
       // A second tab read guards against a same-tab navigation while the focus check awaits.
@@ -604,7 +603,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
       return { ok: true, enabled: state.grants[origin]?.enabled === true && permitted
         && await grants.isEnabled(origin, state.grants[origin].generation), permitted };
     }
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = await queryActiveBrowserTab();
     const tabId = tab?.id;
     if (tabId === undefined || !(await isCurrentActiveTab(tabId))) return { ok: false, error: 'request-failed' };
     // Retain only target classification/origin, never the local path.
@@ -763,9 +762,9 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
       const timeout = setTimeout(lease.cancel, 500);
       pendingRevokes.set(origin, lease);
       void (async () => {
-        const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const active = await queryActiveBrowserTab();
         const tabId = active?.id;
-        if (tabId === undefined || senderOrigin(active.url ?? (await chrome.tabs.get(tabId)).url) !== origin
+        if (!active || tabId === undefined || senderOrigin(active.url ?? (await chrome.tabs.get(tabId)).url) !== origin
           || !await isCurrentActiveTab(tabId)) { lease.cancel(); return; }
         const checked = await chrome.tabs.get(tabId);
         if (pendingRevokes.get(origin) !== lease) return;

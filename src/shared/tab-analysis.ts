@@ -1,10 +1,18 @@
-export async function isCurrentActiveTab(tabId: number): Promise<boolean> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab !== undefined) return tab.id === tabId;
+export async function queryActiveBrowserTab(): Promise<chrome.tabs.Tab | undefined> {
+  const current = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (current.length > 0) return current[0];
   // In an MV3 service worker (no window), Chrome resolves currentWindow to the
-  // OS-focused browser window, which can briefly be empty during modal transitions.
-  const [lastFocused] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  return lastFocused?.id === tabId;
+  // OS-focused browser window, which can briefly be empty during popup or modal
+  // permission transitions. Only fall back to an unambiguous single normal window.
+  const lastFocused = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (lastFocused.length > 0) return lastFocused[0];
+  const normal = await chrome.tabs.query({ active: true, windowType: 'normal' });
+  return normal.length === 1 ? normal[0] : undefined;
+}
+
+export async function isCurrentActiveTab(tabId: number): Promise<boolean> {
+  const tab = await queryActiveBrowserTab();
+  return tab?.id === tabId;
 }
 
 /**
@@ -18,6 +26,11 @@ export async function isEnableTargetTabActive(tabId: number, expectedWindowId?: 
   if (current.length > 0) return current[0]?.id === tabId;
   const lastFocused = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (lastFocused.length > 0) return lastFocused[0]?.id === tabId;
+  const normal = await chrome.tabs.query({ active: true, windowType: 'normal' });
+  if (normal.length === 1) {
+    return normal[0]?.id === tabId
+      && (expectedWindowId === undefined || normal[0].windowId === expectedWindowId);
+  }
   try {
     const tab = await chrome.tabs.get(tabId);
     return tab.id === tabId

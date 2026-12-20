@@ -22,6 +22,7 @@ import {
   isPolicyResponse,
 } from '../shared/messages';
 import { isGrantOrigin } from '../shared/storage';
+import { queryActiveBrowserTab } from '../shared/tab-analysis';
 import type { ConsentPolicy } from '../shared/consent-policy';
 
 const app = document.querySelector<HTMLElement>('#app');
@@ -453,10 +454,7 @@ function originOf(url: unknown): string | undefined {
 }
 
 async function activeSite(initial = false): Promise<{ id: number; origin: string } | undefined> {
-  let [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => tabs.map(({ id }) => ({ id })));
-  if (!tab && chrome.tabs.query) {
-    [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).then((tabs) => tabs.map(({ id }) => ({ id })));
-  }
+  const tab = await queryActiveBrowserTab().then((entry) => entry ? { id: entry.id } : undefined);
   if (initial) initialTabId = tab?.id;
   if (tab?.id === undefined) return undefined;
   const metadata = await chrome.tabs.get(tab.id).then(({ url }) => ({ origin: originOf(url), file: typeof url === 'string' && /^file:\/\//i.test(url) }));
@@ -696,8 +694,7 @@ function triggerDisable(): void {
       catch { /* Handled below */ }
       const stillPermitted = await chrome.permissions.contains({ origins: [`${target.origin}/*`] });
       if (site !== target) return;
-      let [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!active) [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const active = await queryActiveBrowserTab();
       if (site !== target) return;
       const metadata = active?.id === target.id ? await chrome.tabs.get(target.id) : undefined;
       if (site !== target) return;
