@@ -1,53 +1,214 @@
 import { liveTitles, liveReasons } from './observations';
 import type { FileFinding } from '../shared/messages';
+import { CLEARCHOICE_MARK_SVG, extractSummaryCue } from '../shared/brand';
+import panelCss from './panel.css?inline';
 
 let owned: HTMLElement | undefined;
 let cleanup: (() => void) | undefined;
-export function removeFileCard(): void { cleanup?.(); cleanup = undefined; owned?.remove(); owned = undefined; }
-export function renderFileCard(findings: FileFinding[], status: 'supported' | 'unsupported-context', dismiss: () => void, show?: (index: number) => boolean, onCleanup?: () => void, groups?: readonly (readonly number[])[]): void {
-  const groupIndexes=groups??findings.map((_,index)=>[index]);const flat=groupIndexes.flat();
-  if(flat.length!==findings.length||new Set(flat).size!==flat.length||flat.some(i=>!Number.isInteger(i)||i<0||i>=findings.length)||groupIndexes.some(group=>!group.length))throw new Error('Invalid view groups');
+
+export function removeFileCard(): void {
+  cleanup?.();
+  cleanup = undefined;
+  owned?.remove();
+  owned = undefined;
+}
+
+export function renderFileCard(
+  findings: FileFinding[],
+  status: 'supported' | 'unsupported-context',
+  dismiss: () => void,
+  show?: (index: number) => boolean,
+  onCleanup?: () => void,
+  groups?: readonly (readonly number[])[],
+): void {
+  const groupIndexes = groups ?? findings.map((_, index) => [index]);
+  const flat = groupIndexes.flat();
+  if (flat.length !== findings.length || new Set(flat).size !== flat.length
+    || flat.some((i) => !Number.isInteger(i) || i < 0 || i >= findings.length)
+    || groupIndexes.some((group) => !group.length)) {
+    throw new Error('Invalid view groups');
+  }
   removeFileCard();
   cleanup = onCleanup;
-  const host = document.createElement('div'); owned = host;
+
+  const host = document.createElement('div');
+  host.dataset.clearchoicePanel = '';
+  owned = host;
   const shadow = host.attachShadow({ mode: 'open' });
   const style = document.createElement('style');
-  style.textContent = `:host{all:initial;position:fixed;z-index:2147483647;right:12px;bottom:12px;width:min(384px,calc(100vw - 24px));font:14px/1.45 system-ui;color-scheme:light dark}.card,.chip{box-sizing:border-box;background:#fff;color:#172033;border:1px solid #aab3c3;border-radius:10px;box-shadow:0 8px 30px #0004;padding:14px 16px;max-height:calc(100dvh - 24px);overflow:auto}header{display:flex;align-items:center;gap:4px;border-bottom:1px solid #c7ccd3}h2{font-size:16px;flex:1;margin:0}p{margin:8px 0}ul{padding:0;margin:0;list-style:none}li{border-bottom:1px solid #c7ccd3;overflow-wrap:anywhere}.disclosure{display:block;text-align:left;width:100%;background:transparent;border:0;border-radius:0;padding:12px 0;font-weight:650}.disclosure::after{content:'⌄';float:right}.excerpt{border-left:2px solid #83929a;padding:2px 0 2px 12px;margin:0 0 14px}button{font:inherit;min-height:44px;min-width:44px;padding:0 8px;border:1px solid #526078;border-radius:6px;background:#fff;color:#172033;cursor:pointer}button:focus-visible{outline:3px solid #376be6;outline-offset:2px}[hidden]{display:none!important}@media(prefers-color-scheme:dark){.card,.chip{background:#202328;color:#f4f4f3;border-color:#8190ab}button{background:#202328;color:#f4f4f3;border-color:#aab8cc}.disclosure{background:transparent}li,header{border-color:#626971}}`;
-  const card = document.createElement('section'); card.className = 'card'; card.setAttribute('aria-label', 'ClearChoice findings'); card.setAttribute('aria-live', 'polite');
-  const header = document.createElement('header');
-  const title = document.createElement('h2'); title.textContent = 'ClearChoice';
-  const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Dismiss'; button.addEventListener('click', dismiss);
-  const collapse = document.createElement('button'); collapse.type = 'button'; collapse.textContent = 'Collapse'; collapse.dataset.clearchoiceCollapse = '';
-  header.append(title, button, collapse);
-  const scope = document.createElement('p'); scope.textContent = 'Advisory findings for this document only. Not saved.';
-  const summary = document.createElement('p'); summary.textContent = status === 'unsupported-context' ? 'This is not a supported English checkout context.' : findings.length ? 'Possible signals to review:' : 'No matching signals in inspected content. This is not a safety guarantee.';
-  const list = document.createElement('ul');
-  const containers=new Map<number,HTMLElement>();
-  for(const members of groupIndexes){if(members.length===1){containers.set(members[0],list);continue;}
-    const group=document.createElement('li');group.dataset.offerGroup='';const heading=document.createElement('h3');heading.textContent='One selected offer';const summary=document.createElement('p');summary.textContent=`${members.length} related signals for this offer. Review each excerpt.`;const nested=document.createElement('ul');group.append(heading,summary,nested);for(const member of members)containers.set(member,nested);
+  style.textContent = panelCss;
+
+  const card = document.createElement('section');
+  card.className = 'clearchoice-panel';
+  card.setAttribute('aria-label', 'ClearChoice findings');
+  card.setAttribute('aria-live', 'polite');
+
+  const header = document.createElement('div');
+  header.className = 'clearchoice-header';
+  const brand = document.createElement('div');
+  brand.className = 'clearchoice-brand';
+  brand.innerHTML = CLEARCHOICE_MARK_SVG;
+  const titles = document.createElement('div');
+  titles.className = 'clearchoice-titles';
+  const title = document.createElement('h2');
+  title.textContent = 'ClearChoice';
+  const subtitle = document.createElement('p');
+  subtitle.className = 'clearchoice-count';
+  subtitle.textContent = status === 'unsupported-context'
+    ? 'Unsupported file'
+    : findings.length > 0
+      ? `${findings.length} ${findings.length === 1 ? 'notice' : 'notices'} · not saved`
+      : 'No signals · not saved';
+  titles.append(title, subtitle);
+  brand.append(titles);
+
+  const actions = document.createElement('div');
+  actions.className = 'clearchoice-header-actions';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Dismiss';
+  button.setAttribute('aria-label', 'Dismiss ClearChoice findings');
+  button.addEventListener('click', dismiss);
+  const collapse = document.createElement('button');
+  collapse.type = 'button';
+  collapse.textContent = 'Collapse';
+  collapse.dataset.clearchoiceCollapse = '';
+  collapse.setAttribute('aria-label', 'Collapse ClearChoice findings');
+  actions.append(button, collapse);
+  header.append(brand, actions);
+
+  const body = document.createElement('div');
+  body.className = 'clearchoice-body';
+
+  if (status === 'unsupported-context' || findings.length === 0) {
+    const emptyMsg = document.createElement('p');
+    emptyMsg.className = 'clearchoice-diagnostic';
+    emptyMsg.textContent = status === 'unsupported-context'
+      ? 'This is not a supported English checkout context.'
+      : 'No matching signals in inspected content. This is not a safety guarantee.';
+    body.append(emptyMsg);
   }
+
+  const containers = new Map<number, HTMLElement>();
+  for (const members of groupIndexes) {
+    if (members.length === 1) { containers.set(members[0], body); continue; }
+    const group = document.createElement('section');
+    group.dataset.offerGroup = '';
+    const groupHeading = document.createElement('h3');
+    groupHeading.textContent = 'One selected offer';
+    const groupSummary = document.createElement('p');
+    groupSummary.textContent = `${members.length} related signals for this offer. Review each excerpt.`;
+    group.append(groupHeading, groupSummary);
+    for (const member of members) containers.set(member, group);
+  }
+
   findings.forEach((finding, index) => {
-    const item = document.createElement('li');
-    const disclosure = document.createElement('button'); disclosure.type = 'button'; disclosure.className = 'disclosure'; disclosure.dataset.findingDisclosure = '';
-    disclosure.textContent = liveTitles[finding.kind];
-    disclosure.setAttribute('aria-label', liveTitles[finding.kind]);
+    const item = document.createElement('article');
+    const cue = extractSummaryCue(finding.kind, finding.screenedExcerpt);
+    const labelText = liveTitles[finding.kind];
+
+    const disclosure = document.createElement('button');
+    disclosure.type = 'button';
+    disclosure.className = 'disclosure';
+    disclosure.dataset.findingDisclosure = '';
+    disclosure.setAttribute('aria-label', labelText);
     disclosure.setAttribute('aria-expanded', 'false');
-    const excerpt = document.createElement('p'); excerpt.className = 'excerpt'; excerpt.textContent = finding.screenedExcerpt;
-    const label = document.createElement('p'); label.textContent = 'Page-only observation — not saved';
-    const reason = document.createElement('p'); reason.textContent = liveReasons[finding.reason];
-    const action = document.createElement('button'); action.type = 'button'; action.dataset.showOnPage = ''; action.textContent = show ? 'Show on page' : 'Show on page unavailable'; action.disabled = !show;
-    action.addEventListener('click', () => { if (show?.(index) === false) { action.textContent = 'Source unavailable'; action.disabled = true; } });
-    const details = document.createElement('div'); details.id = `file-finding-${index}`; details.hidden = true; details.append(excerpt, reason, action);
+
+    const textWrap = document.createElement('span');
+    textWrap.className = 'disclosure-text';
+    const headRow = document.createElement('span');
+    headRow.className = 'disclosure-head';
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'disclosure-title';
+    titleSpan.textContent = labelText;
+    headRow.append(titleSpan);
+    if (cue) {
+      const cueTag = document.createElement('span');
+      cueTag.className = 'cc-cue';
+      cueTag.textContent = cue;
+      headRow.append(cueTag);
+    }
+    const preview = document.createElement('span');
+    preview.className = 'disclosure-preview';
+    preview.textContent = finding.screenedExcerpt;
+    textWrap.append(headRow, preview);
+    disclosure.append(textWrap);
+
+    const excerpt = document.createElement('p');
+    excerpt.className = 'evidence';
+    excerpt.textContent = finding.screenedExcerpt;
+    const reason = document.createElement('p');
+    reason.className = 'reason';
+    reason.textContent = liveReasons[finding.reason];
+
+    const footerRow = document.createElement('div');
+    footerRow.className = 'finding-footer';
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.dataset.showOnPage = '';
+    action.textContent = show ? 'Show on page' : 'Show on page unavailable';
+    action.disabled = !show;
+    action.addEventListener('click', () => {
+      const shown = show?.(index);
+      if (shown === false) {
+        action.textContent = 'Source unavailable';
+        action.disabled = true;
+      } else if (shown === true) {
+        action.textContent = 'Highlighted on page';
+        window.setTimeout(() => {
+          if (action.isConnected && !action.disabled) action.textContent = 'Show on page';
+        }, 2500);
+      }
+    });
+    const tag = document.createElement('span');
+    tag.className = 'cc-page-only-tag';
+    tag.textContent = 'Page-only observation — not saved';
+    footerRow.append(action, tag);
+
+    const details = document.createElement('div');
+    details.id = `file-finding-${index}`;
+    details.className = 'finding-details';
+    details.hidden = true;
+    details.append(excerpt, reason, footerRow);
     disclosure.setAttribute('aria-controls', details.id);
-    disclosure.addEventListener('click', () => { details.hidden = !details.hidden; disclosure.setAttribute('aria-expanded', String(!details.hidden)); });
-    item.append(disclosure, label, details);const target=containers.get(index)!;if(target!==list&&!target.parentElement!.parentElement)list.append(target.parentElement!);target.append(item);
+    disclosure.addEventListener('click', () => {
+      details.hidden = !details.hidden;
+      disclosure.setAttribute('aria-expanded', String(!details.hidden));
+    });
+
+    const heading = document.createElement('h3');
+    heading.append(disclosure);
+    item.append(heading, details);
+
+    const target = containers.get(index)!;
+    if (target !== body && !target.isConnected && !target.parentElement) body.append(target);
+    target.append(item);
   });
-  const chip = document.createElement('div'); chip.className = 'chip'; chip.hidden = true;
-  const open = document.createElement('button'); open.type = 'button'; open.textContent = 'Open ClearChoice'; open.dataset.clearchoiceOpen = ''; chip.append(open);
+
+  const scope = document.createElement('p');
+  scope.dataset.inspectionScope = '';
+  scope.textContent = 'Advisory findings for this document only. Not saved.';
+
+  const chip = document.createElement('div');
+  chip.className = 'clearchoice-chip';
+  chip.hidden = true;
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.dataset.clearchoiceOpen = '';
+  open.innerHTML = `${CLEARCHOICE_MARK_SVG}<span></span>`;
+  open.querySelector('span')!.textContent = findings.length > 0 ? `ClearChoice · ${findings.length}` : 'Open ClearChoice';
+  chip.append(open);
+
   collapse.addEventListener('click', () => { card.hidden = true; chip.hidden = false; open.focus(); });
   open.addEventListener('click', () => { chip.hidden = true; card.hidden = false; collapse.focus(); });
-  card.append(header, scope, summary, list); shadow.append(style, card, chip); document.documentElement.append(host);
-  const observer = new MutationObserver(() => { if (!host.isConnected && owned === host) removeFileCard(); });
-  observer.observe(document.documentElement, {childList:true});
+
+  card.append(header, body, scope);
+  shadow.append(style, card, chip);
+  document.documentElement.append(host);
+
+  const observer = new MutationObserver(() => {
+    if (!host.isConnected && owned === host) removeFileCard();
+  });
+  observer.observe(document.documentElement, { childList: true });
   cleanup = () => { observer.disconnect(); onCleanup?.(); };
 }
