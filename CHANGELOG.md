@@ -1,3 +1,12 @@
+# 1.1.1-beta.4 (unreleased internal tester candidate)
+
+- Fixed the initial double-enable consent defect and MV3 service-worker active-tab resolution (`queryActiveBrowserTab()` single-normal-window fallback, pre-prompt window binding in `isEnableTargetTabActive`, same-origin URL reveal preservation, cold-worker readiness handling for existing permissions, active read-only `POPUP_SESSION_PORT` keepalive ping, and `await automatic.ready` in `CLEARCHOICE_AUTO_START`).
+- Redesigned the toolbar popup with a cohesive light/dark/forced-colors design system, 4-tab navigation (`This page`, `Review`, `Saved`, `Settings`) with W3C APG keyboard support, direct per-site `role="switch"` toggle on `This page`, inline delete/discard confirmations, Settings retention status feedback, and visible Review tab focus return on Cancel.
+- Redesigned the checkout overlay and local-file card to be more compact with single-line headers, cue pills (`$19.99/mo`), thin scrollbars, and clear saved vs. page-only tags.
+- Merged inline `<span>` fragments inside clean single-offer recurring paragraphs while preserving `#757` withheld source exclusion, independent sibling offers, and URL-bearing paragraph fallback. Switched hit-testing panel exclusion from a spoofable DOM attribute to a private `WeakSet`.
+- Upgrade note: storage schema is unchanged; on first rescan after upgrading from `1.1.1-beta.3`, an offer previously emitted as a bare inline `<span>` may appear as a new `needs-review` observation alongside the prior record.
+- Open gates unchanged: `#533` privacy gate remains **FAILED / OPEN**, ChromeOS human acceptance remains **PENDING**, and external private-beta distribution remains **BLOCKED**.
+
 # 1.0.0-rc.3 (unreleased)
 
 - Prepare RC3 identity while retaining Chrome numeric version `1.0.0`; preserve published RC1/RC2 history and the immutable 0.4 prototype.
