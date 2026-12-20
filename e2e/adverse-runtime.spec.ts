@@ -4,7 +4,7 @@ import { expect, test, type CDPSession } from 'playwright/test';
 import { readFile } from 'node:fs/promises';
 import { PackagedRuntime } from './packaged-runtime';
 import { siteAuthority } from './consent-authority';
-import { grantSyntheticOrigins, openSettings } from './test-helpers';
+import { grantSyntheticOrigins, openPageTab } from './test-helpers';
 
 // Only debugger scheduling and read-only lexical observations. No Chrome API,
 // authorization, message, response, application registry or receipt replacements.
@@ -87,9 +87,10 @@ async function badge(runtime: PackagedRuntime) {
 }
 async function enable(runtime: PackagedRuntime) {
   const popup = await runtime.popup();
-  await openSettings(popup);
-  await popup.click('[data-action="site-enable"]');
-  await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+  await openPageTab(popup);
+  await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+  await popup.click('[data-action="site-toggle"]');
+  await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
   return popup;
 }
 async function positiveMutation(runtime: PackagedRuntime) {
@@ -122,7 +123,7 @@ test('packaged in-flight real challenge is vetoed by native-popup revoke before 
       expect(inFlight).toMatchObject({ pending: true, origin: runtime.a, requestId: expect.any(String), nonce: expect.any(String) });
       expect(inFlight.requestId).not.toBe('');
       expect((await runtime.storage()).reviewHistory ?? []).toEqual([]);
-      await popup.click('[data-action="site-disable"]');
+      await popup.click('[data-action="site-toggle"]');
       // disable() deliberately awaits content cleanup. While content is paused,
       // verify the actual worker persisted generation 2 and unregistered scripts;
       // resume to let cleanup and the popup's original response complete.
@@ -135,7 +136,7 @@ test('packaged in-flight real challenge is vetoed by native-popup revoke before 
         reply: { ok: false, error: 'request-failed' } });
       await probe.session.send('Debugger.removeBreakpoint', { breakpointId: settlement.breakpointId });
       await probe.session.send('Debugger.resume');
-      await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection disabled and browser site access removed')`);
+      await popup.wait(`document.querySelector('[data-site-status]').textContent.includes('Detection disabled and Chrome site access removed')`);
       const revoked = await runtime.storage();
       expect(revoked.reviewHistory ?? []).toEqual(enabled.reviewHistory ?? []);
       expect(revoked.receipts ?? []).toEqual(enabled.receipts ?? []);

@@ -130,10 +130,10 @@ test('packaged direct-popup tab denies untrusted policy access without an active
     await fixture.bringToFront();
     await fixture.keyboard.press('Control+Shift+Y');
     await expect.poll(() => fixture.evaluate(() => window.__clearchoiceKeyEvents.includes('Y'))).toBe(true);
-    await expect(popup.getByRole('button', { name: 'Analyze' })).toBeVisible();
-    await expect(popup.getByRole('button', { name: 'Analyze' })).toBeDisabled();
+    await expect(popup.getByRole('button', { name: 'Analyze this page' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'Analyze this page' })).toBeDisabled();
     await expect(fixture.locator('aside[data-clearchoice-panel]')).toHaveCount(0);
-    await expect(popup.locator('[data-analysis-status]')).toHaveText('Analysis settings unavailable; analysis is paused in this popup until settings are confirmed.');
+    await expect(popup.locator('[data-policy-status]')).toContainText('Analysis settings unavailable.');
     const policyResponse = await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'CLEARCHOICE_POLICY_GET', version: 1 }));
     expect(policyResponse).toEqual({ ok: false, error: 'request-failed' });
   } finally {
@@ -157,13 +157,12 @@ test('untrusted direct-popup tab retains accessible UI while analysis stays deni
     const results = await new AxeBuilder({ page: popup }).analyze();
     expect(results.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact ?? ''))).toEqual([]);
 
-    await expect(popup.getByRole('button', { name: 'Analyze' })).toBeVisible();
-    await expect(popup.getByRole('button', { name: 'Analyze' })).toBeDisabled();
-    await popup.getByRole('button', { name: 'Settings' }).click();
-    await expect(popup.getByRole('button', { name: 'Restore' })).toBeVisible();
-    await expect(popup.getByRole('button', { name: 'Restore' })).toBeDisabled();
+    await expect(popup.getByRole('button', { name: 'Analyze this page' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'Analyze this page' })).toBeDisabled();
+    await expect(popup.getByRole('button', { name: 'Restore dismissed findings' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'Restore dismissed findings' })).toBeDisabled();
     await expect(popup.locator('[data-critical-status]')).toContainText('Analysis settings unavailable');
-    await expect(popup.locator('[data-analysis-status]')).toHaveText('Analysis settings unavailable; analysis is paused in this popup until settings are confirmed.');
+    await expect(popup.getByRole('tab', { name: 'Settings' })).toBeVisible();
     // Native popup keyboard traversal is exercised in popup-native-accessibility.
     // An extension tab is intentionally not a trusted popup sender.
   } finally {

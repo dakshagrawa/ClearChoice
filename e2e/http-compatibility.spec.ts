@@ -6,7 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PackagedRuntime } from './packaged-runtime';
 import { authority, siteAuthority } from './consent-authority';
-import { openSettings } from './test-helpers';
+import { openPageTab } from './test-helpers';
 
 test('ordinary HTTP auto analysis requires exact-origin app approval despite browser capability', async () => {
   test.setTimeout(90000);
@@ -54,9 +54,10 @@ test('ordinary HTTP auto analysis requires exact-origin app approval despite bro
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
 
     const popup = await runtime.popup();
-    await openSettings(popup);
-    await popup.click('[data-action="site-enable"]');
-    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+    await openPageTab(popup);
+    await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await popup.click('[data-action="site-toggle"]');
+    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
     expect(authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, true));
     await popup.close();
     await expect(runtime.page.locator('[data-clearchoice-panel] article').first()).toBeVisible();
@@ -76,8 +77,9 @@ test('ordinary HTTP auto analysis requires exact-origin app approval despite bro
     await runtime.page.reload();
     await expect(runtime.page.locator('[data-clearchoice-panel] article').first()).toBeVisible();
     const disable = await runtime.popup();
-    await openSettings(disable);
-    await disable.click('[data-action="site-disable"]');
+    await openPageTab(disable);
+    await disable.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await disable.click('[data-action="site-toggle"]');
     await expect.poll(async () => authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, false));
     expect((await runtime.permissions()).scripts).toEqual([]);
     await disable.close();

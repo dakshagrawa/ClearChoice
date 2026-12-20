@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { PackagedRuntime } from './packaged-runtime';
 import { mockCheckoutHtml } from '../scripts/manual-qa-fixtures.mjs';
 import { observeMockPanelGeometry, reviewBrowserLaunchOptions, waitForPanel } from '../scripts/manual-active-tab-qa.mjs';
-import { grantSyntheticOrigins, openSettings } from './test-helpers';
+import { grantSyntheticOrigins, openPageTab } from './test-helpers';
 
 // Isolated, pre-granted reserved mock regression ONLY. Never human consent QA.
 test('actual manual dynamic fixture: native built Analyze renders reachable Dismiss (NOT human consent QA)', async () => {
@@ -20,7 +20,7 @@ test('actual manual dynamic fixture: native built Analyze renders reachable Dism
     await runtime.page.goto(runtime.a + '/checkout/clean');
     let popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
-    await popup.wait(`document.querySelector('main > [role="status"]').textContent === 'No matching signals in inspected content. This is not a safety guarantee. 0 saved; 0 page-only (not saved).'`);
+    await popup.wait(`document.querySelector('[data-analysis-status]').textContent === 'No matching signals found. Not a safety guarantee. 0 saved · 0 page-only.'`);
     await popup.close();
     runtime.page = await runtime.context.newPage();
     await runtime.page.goto(runtime.a + '/checkout/dynamic-beta#checkout');
@@ -28,7 +28,7 @@ test('actual manual dynamic fixture: native built Analyze renders reachable Dism
       await runtime.page.setViewportSize({ width, height: 720 });
       popup = await runtime.popup();
       await popup.click('[data-action="analyze"]');
-      await popup.wait(`document.querySelector('main > [role="status"]').textContent.includes('1')`);
+      await popup.wait(`document.querySelector('[data-analysis-status]').textContent.includes('1')`);
       await popup.close();
       await waitForPanel(runtime.page, 'attached', { timeoutMs: 5000, report: () => {} });
       const evidence = await runtime.page.evaluate(observeMockPanelGeometry);
@@ -52,11 +52,11 @@ test('actual manual dynamic fixture: native built Analyze renders reachable Dism
         await waitForPanel(runtime.page, 'detached', { timeoutMs: 5000, report: () => {} });
         await expect.poll(async () => (await runtime.storage()).dismissed).toBe(true);
         popup = await runtime.popup();
-        await openSettings(popup);
+        await openPageTab(popup);
         await popup.click('[data-action="restore"]');
         await expect.poll(async () => (await runtime.storage()).dismissed).toBe(false);
         await popup.click('[data-action="analyze"]');
-        await popup.wait(`document.querySelector('main > [role="status"]').textContent.includes('1')`);
+        await popup.wait(`document.querySelector('[data-analysis-status]').textContent.includes('1')`);
         await popup.close();
         await waitForPanel(runtime.page, 'attached', { timeoutMs: 5000, report: () => {} });
       }
@@ -70,7 +70,7 @@ test('actual manual dynamic fixture: native built Analyze renders reachable Dism
         return chrome.action.getBadgeText({ tabId: tab.id });
       })).toBe('1');
       popup = await runtime.popup();
-      await openSettings(popup);
+      await openPageTab(popup);
       await popup.click('[data-action="restore"]');
       await expect.poll(async () => (await runtime.storage()).dismissed).toBe(false);
       await popup.close();
@@ -90,7 +90,7 @@ test('physical split-window: built native Analyze keeps Dismiss inside the human
     await runtime.page.goto(runtime.a + '/checkout/dynamic-beta#checkout');
     const popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
-    await popup.wait(`document.querySelector('main > [role="status"]').textContent.includes('1')`);
+    await popup.wait(`document.querySelector('[data-analysis-status]').textContent.includes('1')`);
     await popup.close();
     const session = await runtime.context.newCDPSession(runtime.page);
     const { windowId } = await session.send('Browser.getWindowForTarget');
@@ -115,12 +115,12 @@ test('physical split-window: built native Analyze keeps Dismiss inside the human
     await waitForPanel(runtime.page, 'detached', { timeoutMs: 5000, report: () => {} });
     await expect.poll(async () => (await runtime.storage()).dismissed).toBe(true);
     const restore = await runtime.popup();
-    await openSettings(restore);
+    await openPageTab(restore);
     await restore.click('[data-action="restore"]');
-    await restore.wait(`document.querySelector('[data-analysis-status]').textContent === 'Dismissal is cleared. Analyze again to show findings.'`);
+    await restore.wait(`document.querySelector('[data-analysis-status]').textContent === 'Dismissal cleared. Analyze again to show findings.'`);
     await expect.poll(async () => (await runtime.storage()).dismissed).toBe(false);
     await restore.click('[data-action="analyze"]');
-    await restore.wait(`document.querySelector('main > [role="status"]').textContent.includes('1')`);
+    await restore.wait(`document.querySelector('[data-analysis-status]').textContent.includes('1')`);
     await restore.close();
     await waitForPanel(runtime.page, 'attached', { timeoutMs: 5000, report: () => {} });
     expect((await runtime.page.evaluate(observeMockPanelGeometry)).reachable).toBe(true);

@@ -7,12 +7,11 @@ import { PackagedRuntime } from './packaged-runtime';
 import { createHash } from 'node:crypto';
 import { isFindingHistory, type FindingRecord } from '../src/shared/models';
 import { authority, emptyAuthority, siteAuthority } from './consent-authority';
-import { grantSyntheticOrigins, openSettings } from './test-helpers';
+import { grantSyntheticOrigins, openPageTab, openReviewTab, openSavedTab, openSettings } from './test-helpers';
 
 async function selectRetention(runtime: PackagedRuntime, popup: Awaited<ReturnType<PackagedRuntime['popup']>>, policy: string) {
   // Open the owning disclosure through its actual summary before interacting.
-  const summary = '[aria-labelledby="review-heading"] details:has([data-review-retention]) > summary';
-  if (!await popup.evaluate(`document.querySelector('[data-review-retention]').closest('details').open`)) await popup.click(summary);
+  await openSettings(popup);
   await popup.wait(`!document.querySelector('[data-review-retention]').disabled`);
   const before = await runtime.storage();
   const confirmed = await popup.evaluate<string>(`document.querySelector('[data-review-retention]').value`);
@@ -145,16 +144,17 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
     }
     let popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
-    await popup.wait(`document.querySelector('main > [role="status"]').textContent === 'No matching signals in inspected content. This is not a safety guarantee. 0 saved; 0 page-only (not saved).'`);
+    await popup.wait(`document.querySelector('[data-analysis-status]').textContent === 'No matching signals found. Not a safety guarantee. 0 saved · 0 page-only.'`);
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
-    await openSettings(popup);
+    await openPageTab(popup);
     await popup.click('[data-action="restore"]');
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
     expect(await runtime.worker.evaluate(async (origin) => chrome.permissions.contains({origins:[origin+'/*']}), runtime.a)).toBe(true);
-    await popup.evaluate(`document.querySelector('[data-action="site-enable"]').addEventListener('click',e=>{window.__permissionClick={trusted:e.isTrusted,active:navigator.userActivation.isActive};});`);
-    await popup.click('[data-action="site-enable"]');
+    await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await popup.evaluate(`document.querySelector('[data-action="site-toggle"]').addEventListener('click',e=>{window.__permissionClick={trusted:e.isTrusted,active:navigator.userActivation.isActive};});`);
+    await popup.click('[data-action="site-toggle"]');
     expect(await popup.evaluate('window.__permissionClick')).toEqual({trusted:true,active:true});
-    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
     expect((await runtime.permissions()).scripts).toHaveLength(1);
     expect((await runtime.permissions()).scripts[0].matches).toEqual([runtime.a+'/*']);
     expect(authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, true));
@@ -171,12 +171,14 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
     expect(history[0].origin).toBe(runtime.a);
     expect(await runtime.worker.evaluate(async()=>{const [tab]=await chrome.tabs.query({active:true,currentWindow:true});return chrome.action.getBadgeText({tabId:tab.id});})).toBe('1');
     popup = await runtime.popup();
+    await openReviewTab(popup);
     await popup.click('[data-action="review-refresh"]');
     await popup.wait(`document.querySelectorAll('[data-review-id]').length === 1`);
     await popup.click('[data-action="review-as-subscription"]');
     expect(await popup.evaluate(`['merchant','amount','currency','cadence'].map(n=>document.querySelector('[name="'+n+'"]').value)`)).toEqual(['','','','']);
     await popup.click('[data-subscription-action="cancel"]');
     expect((await runtime.storage()).subscriptions ?? []).toEqual([]);
+    await openReviewTab(popup);
     await popup.click('[data-action="review-as-subscription"]');
     for(const [name,value] of Object.entries({merchant:'Fake local membership',amount:'12.00',currency:'USD',cadence:'monthly'})) await popup.fill(name,value);
     await popup.click('[data-subscription-editor] [type="submit"]');
@@ -210,9 +212,10 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
     expect((await runtime.storage()).reviewHistory).toHaveLength(1);
     expect(((await runtime.storage()).reviewHistory as {id:string;origin:string}[]).map(({id,origin})=>({id,origin}))).toEqual(history.map(({id,origin})=>({id,origin})));
     popup = await runtime.popup();
-    await openSettings(popup);
-    await popup.click('[data-action="site-disable"]');
-    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection disabled and browser site access removed')`);
+    await openPageTab(popup);
+    await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await popup.click('[data-action="site-toggle"]');
+    await popup.wait(`document.querySelector('[data-site-status]').textContent.includes('Detection disabled and Chrome site access removed')`);
     expect((await runtime.permissions()).scripts).toEqual([]);
     expect((await runtime.permissions()).permissions.origins).toEqual([]);
     expect(authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, false));
@@ -244,6 +247,7 @@ test('native packaged popup: real manual CRUD, help fallback, focus and Axe, ret
     const before = await runtime.inventory();
     await runtime.start({ pregrant: false });
     let popup = await runtime.popup();
+    await openSavedTab(popup);
     await popup.click('[data-subscription-action="add"]');
     for(const [name,value] of Object.entries({merchant:'Netflix',amount:'12.00',currency:'USD',cadence:'monthly'})) await popup.fill(name,value);
     await popup.evaluate(await readFile('node_modules/axe-core/axe.min.js','utf8'));
@@ -274,6 +278,7 @@ test('native packaged popup: real manual CRUD, help fallback, focus and Axe, ret
     expect((await runtime.storage()).subscriptions).toEqual(edited);
     expect((await runtime.storage()).retentionPolicy).toBe(7);
     popup = await runtime.popup();
+    await openSavedTab(popup);
     await popup.click('[data-subscription-action="delete"]');
     await popup.click('[data-subscription-action="cancel"]');
     expect((await runtime.storage()).subscriptions).toEqual(edited);
@@ -300,7 +305,7 @@ test('no-host native openPopup Analyze honestly denies without activeTab (NOT hu
     await popup.click('[data-action="analyze"]');
     // openPopup() is real Chrome UI, but unlike a human toolbar invocation it does
     // not acquire activeTab. Never seed a host grant to turn this denial into success.
-    await popup.wait(`document.querySelector('main > [role="status"]').textContent === 'Chrome does not allow ClearChoice to analyze this page.'`);
+    await popup.wait(`document.querySelector('[data-analysis-status]').textContent === 'Chrome does not allow ClearChoice to analyze this page.'`);
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(0);
     expect((await runtime.storage()).reviewHistory ?? []).toEqual([]);
     expect(await badge(runtime)).toBe('');
@@ -323,15 +328,17 @@ test('pre-granted packaged pruning of synthetic aged production finding preserve
     await runtime.start({ pregrant: false });
     await grantSyntheticOrigins(runtime, [runtime.a]);
     let popup = await runtime.popup();
-    await openSettings(popup);
-    await popup.click('[data-action="site-enable"]');
-    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+    await openPageTab(popup);
+    await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await popup.click('[data-action="site-toggle"]');
+    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
     await popup.close();
     await runtime.page.goto(runtime.a+'/checkout/recurring');
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(1);
     const original = (await runtime.storage()).reviewHistory as FindingRecord[];
     expect(original).toHaveLength(1);
     popup = await runtime.popup();
+    await openReviewTab(popup);
     await popup.click('[data-action="review-refresh"]');
     await popup.wait(`document.querySelectorAll('[data-review-id]').length === 1`);
     await popup.click('[data-action="review-as-subscription"]');
@@ -392,9 +399,10 @@ test('pre-granted packaged synthetic 500-record capacity rejects real distinct o
     await runtime.start({ pregrant: false });
     await grantSyntheticOrigins(runtime, [runtime.a]);
     let popup = await runtime.popup();
-    await openSettings(popup);
-    await popup.click('[data-action="site-enable"]');
-    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+    await openPageTab(popup);
+    await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await popup.click('[data-action="site-toggle"]');
+    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
     await popup.close();
     await runtime.page.goto(runtime.a+'/checkout/recurring');
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(1);
@@ -499,9 +507,10 @@ test('pre-granted identical findings stay distinct; actual unsupported Analyze i
     await runtime.start({ pregrant: false });
     await grantSyntheticOrigins(runtime, [runtime.a]);
     let popup = await runtime.popup();
-    await openSettings(popup);
-    await popup.click('[data-action="site-enable"]');
-    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+    await openPageTab(popup);
+    await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await popup.click('[data-action="site-toggle"]');
+    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
     await popup.close();
     await runtime.page.goto(runtime.a+'/checkout/identical');
     await expect(runtime.page.locator('[data-clearchoice-panel] article')).toHaveCount(2);
@@ -516,7 +525,7 @@ test('pre-granted identical findings stay distinct; actual unsupported Analyze i
     await runtime.page.goto(runtime.a+'/outside');
     popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
-    await popup.wait(`document.querySelector('main > [role="status"]').textContent === 'This isn’t a supported checkout page. Open a checkout page to use Analyze.'`);
+    await popup.wait(`document.querySelector('[data-analysis-status]').textContent === 'Not a supported checkout page. Open a checkout page to analyze.'`);
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(0);
     expect(await badge(runtime)).toBe('');
     expect((await runtime.storage()).reviewHistory).toEqual(records);

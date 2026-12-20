@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PackagedRuntime } from './packaged-runtime';
 import { mockCheckoutHtml } from '../scripts/manual-qa-fixtures.mjs';
-import { grantSyntheticOrigins, openSettings } from './test-helpers';
+import { grantSyntheticOrigins, openPageTab } from './test-helpers';
 
 // Exact human fixture; synthetic pregrant, NOT consent/QA attestation.
 // Set CLEARCHOICE_SPA_ARCHIVE to reproduce against extracted candidate ZIP bytes.
@@ -27,10 +27,11 @@ for (const manualReplacement of [false, true]) test(`built exact human identical
     await runtime.page.goto(runtime.a + '/checkout/dynamic-beta');
     const popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
-    await popup.wait(`document.querySelector('main > [role="status"]').textContent.includes('1')`);
-    await openSettings(popup);
-    await popup.click('[data-action="site-enable"]');
-    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+    await popup.wait(`document.querySelector('[data-analysis-status]').textContent.includes('1')`);
+    await openPageTab(popup);
+    await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await popup.click('[data-action="site-toggle"]');
+    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
     await popup.close();
     await runtime.page.goto(runtime.a + '/checkout/identical');
     const panel = runtime.page.locator('aside[data-clearchoice-panel]');
@@ -47,7 +48,7 @@ for (const manualReplacement of [false, true]) test(`built exact human identical
     if (manualReplacement) {
       const manual = await runtime.popup();
       await manual.click('[data-action="analyze"]');
-      await manual.wait(`document.querySelector('main > [role="status"]').textContent.includes('2')`);
+      await manual.wait(`document.querySelector('[data-analysis-status]').textContent.includes('2')`);
       await manual.close();
     }
     await runtime.page.locator('#spa-exit').click();

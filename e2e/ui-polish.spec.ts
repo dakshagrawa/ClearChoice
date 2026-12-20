@@ -55,6 +55,8 @@ test('native packaged popup themes, narrow layout, editor and focus (synthetic U
     expect(focus).toMatchObject({ visible: true, outline: '3px' });
     const focusShot = await popup.send('Page.captureScreenshot', { format: 'png' });
     await writeFile(resolve(evidence, `${phase}-focus-320.png`), Buffer.from(focusShot.data as string, 'base64'));
+    await popup.click('#tab-subscriptions');
+    await popup.wait(`document.querySelector('#panel-subscriptions').hidden === false`);
     await popup.click('[data-subscription-action="add"]');
     await popup.evaluate(`document.querySelector('[data-analysis-status]').textContent='Synthetic long status: ' + 'A long local-only explanation remains fully readable. '.repeat(8);document.querySelector('[data-action="analyze"]').disabled=true;document.querySelector('[data-subscription-list]').setAttribute('aria-busy','true')`);
     const editor = await popup.evaluate<{scrollWidth:number; width:number; fields:number; targets:number[]}>(`({scrollWidth:document.documentElement.scrollWidth, width:innerWidth, fields:document.querySelectorAll('[data-subscription-editor] input').length, targets:[...document.querySelectorAll('[data-subscription-editor] input,[data-subscription-editor] button,[data-subscription-editor] select,[data-subscription-editor] textarea')].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect().height)})`);

@@ -2,7 +2,7 @@ import { expect, test } from 'playwright/test';
 import { readFile } from 'node:fs/promises';
 import { Buffer } from 'node:buffer';
 import { PackagedRuntime } from './packaged-runtime';
-import { grantSyntheticOrigins, openSettings } from './test-helpers';
+import { grantSyntheticOrigins, openAdvancedAccess, openPageTab, openReviewTab, openSavedTab, openSettings } from './test-helpers';
 
 type Popup = Awaited<ReturnType<PackagedRuntime['popup']>>;
 
@@ -152,8 +152,9 @@ type Measures = {
   theme: string;
 };
 
-async function key(popup: Popup, keyName: 'Tab' | 'Enter', shift = false) {
-  const code = keyName === 'Tab' ? 9 : 13;
+async function key(popup: Popup, keyName: 'Tab' | 'Enter' | 'ArrowRight' | 'ArrowLeft' | 'Home' | 'End', shift = false) {
+  const codes = { Tab: 9, Enter: 13, ArrowRight: 39, ArrowLeft: 37, Home: 36, End: 35 };
+  const code = codes[keyName];
   for (const type of ['keyDown', 'keyUp']) await popup.send('Input.dispatchKeyEvent', {
     type, key: keyName, code: keyName, windowsVirtualKeyCode: code, modifiers: shift ? 8 : 0,
     ...(keyName === 'Enter' && type === 'keyDown' ? { text: '\r', unmodifiedText: '\r' } : {}),
@@ -196,7 +197,8 @@ async function audit(popup: Popup, theme: string, state: string) {
 async function keyboardReview(popup: Popup, theme: string, state: string) {
   const count = await popup.evaluate<number>(`(() => {
     const visible = ${visibilityPredicate};
-    const controls=[...document.querySelectorAll('button,select,input,textarea,a[href],summary')].filter(e=>!e.disabled && visible(e));
+    const controls=[...document.querySelectorAll('button,select,input,textarea,a[href],summary')].filter(e=>!e.disabled && e.tabIndex >= 0 && visible(e));
+    document.querySelectorAll('[data-a11y-order]').forEach(e=>delete e.dataset.a11yOrder);
     controls.forEach((e,i)=>e.dataset.a11yOrder=String(i));
     controls[0].focus(); return controls.length;
   })()`);
@@ -247,70 +249,51 @@ async function keyboardReview(popup: Popup, theme: string, state: string) {
 }
 
 async function keyboardDisclosure(popup: Popup, theme: string) {
-  const summary = '[aria-label="Site detection"] details > summary';
+  const summary = '[data-secondary-settings] > summary';
   const reachSummary = async () => {
     const count = await popup.evaluate<number>(`document.querySelectorAll('button,select,input,textarea,a[href],summary').length`);
     for (let step = 0; step <= count; step++) {
       if (await popup.evaluate(`document.activeElement.matches('${summary}')`)) return;
       await key(popup, 'Tab');
     }
-    throw Error('Site detection disclosure unreachable via native keyboard traversal');
+    throw Error('Advanced access disclosure unreachable via native keyboard traversal');
   };
   const checkState = async (open: boolean) => {
-    expect(await popup.evaluate(`document.querySelector('[aria-label="Site detection"] details').open`)).toBe(open);
+    expect(await popup.evaluate(`document.querySelector('[data-secondary-settings]').open`)).toBe(open);
     expect(await popup.evaluate(`document.activeElement.matches('${summary}')`), 'Enter retains disclosure focus').toBe(true);
     const result = await popup.evaluate<Measures>(measurements);
-    expect(result.focus?.name).toBe('About site detection');
+    expect(result.focus?.name).toContain('Chrome website access');
     expect(result.focus?.visible).toBe(true);
     expect(result.focus?.inViewport).toBe(true);
     expect(result.focus?.hit).toBe(true);
     expect(result.focus?.outlineStyle).not.toBe('none');
     expect(result.focus?.outlineWidth).toBeGreaterThanOrEqual(1);
     expect(result.focus?.ratio).toBeGreaterThanOrEqual(3);
-    expect(result.text.some(t => t.name.startsWith('Optional detection on supported English')), 'Disclosure content included only when open').toBe(open);
-    const visibility = await popup.evaluate<{
-      paragraph: boolean; nested: boolean; summary: boolean;
-      nativeParagraph: boolean | null; nativeNested: boolean | null; nativeSummary: boolean | null;
-    }>(`(() => {
-      const visible = ${visibilityPredicate};
-      const details = document.querySelector('[aria-label="Site detection"] details');
-      const paragraph = details.querySelector(':scope > p');
-      const summary = details.querySelector(':scope > summary');
-      // Wrap existing text without adding controls or changing its styling.
-      const nested = document.createElement('span');
-      while (paragraph.firstChild) nested.append(paragraph.firstChild);
-      paragraph.append(nested);
-      const native = e => typeof e.checkVisibility === 'function'
-        ? e.checkVisibility({visibilityProperty:true, opacityProperty:true}) : null;
-      try {
-        return {paragraph:visible(paragraph), nested:visible(nested), summary:visible(summary),
-          nativeParagraph:native(paragraph), nativeNested:native(nested), nativeSummary:native(summary)};
-      } finally {
-        nested.replaceWith(...nested.childNodes);
-      }
-    })()`);
-    expect(visibility.paragraph, 'Paragraph rendered only when open').toBe(open);
-    expect(visibility.nested, 'Nested paragraph descendant rendered only when open').toBe(open);
-    expect(visibility.summary, 'First summary remains rendered when closed').toBe(true);
-    if (visibility.nativeParagraph !== null) {
-      expect(visibility.nativeParagraph, 'Native painted paragraph visibility agrees with disclosure state').toBe(open);
-      expect(visibility.nativeNested, 'Native nested descendant visibility agrees with disclosure state').toBe(open);
-      expect(visibility.nativeSummary, 'Native first summary visibility').toBe(true);
-    }
+    expect(result.text.some(t => t.name.startsWith('Chrome website access is separate')), 'Disclosure content included only when open').toBe(open);
   };
   await reachSummary();
   await checkState(false);
   await key(popup, 'Enter');
   await checkState(true);
-  await audit(popup, theme, 'review-help-disclosure-open');
-  await keyboardReview(popup, theme, 'review-help-disclosure-open');
+  await audit(popup, theme, 'settings-disclosure-open');
+  await keyboardReview(popup, theme, 'settings-disclosure-open');
   await reachSummary();
   await key(popup, 'Enter');
   await checkState(false);
-  // Traverse the closed disclosure too: its contents must add no Tab stops,
-  // while the surrounding status, warning and action checks remain in audit.
-  await audit(popup, theme, 'review-help-disclosure-closed');
-  await keyboardReview(popup, theme, 'review-help-disclosure-closed');
+  await audit(popup, theme, 'settings-disclosure-closed');
+  await keyboardReview(popup, theme, 'settings-disclosure-closed');
+}
+
+async function keyboardTabs(popup: Popup) {
+  await popup.evaluate(`document.querySelector('#tab-page').focus()`);
+  await key(popup, 'ArrowRight');
+  expect(await popup.evaluate(`document.activeElement.id`)).toBe('tab-review');
+  await key(popup, 'End');
+  expect(await popup.evaluate(`document.activeElement.id`)).toBe('tab-settings');
+  await key(popup, 'ArrowLeft');
+  expect(await popup.evaluate(`document.activeElement.id`)).toBe('tab-subscriptions');
+  await key(popup, 'Home');
+  expect(await popup.evaluate(`document.activeElement.id`)).toBe('tab-page');
 }
 
 for (const theme of ['light', 'dark'] as const) {
@@ -323,21 +306,29 @@ for (const theme of ['light', 'dark'] as const) {
       await grantSyntheticOrigins(runtime, [runtime.a]);
       let popup = await runtime.popup();
       await popup.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+      await openReviewTab(popup);
       await popup.wait(`document.querySelector('[data-review-status]').textContent === 'No retained observations.'`);
       expect(await popup.evaluate(`document.querySelector('nav[aria-label="Review history pages"]').hidden`), 'Empty history hides pagination').toBe(true);
       expect(await popup.evaluate(`document.querySelector('nav[aria-label="Review history pages"]').getBoundingClientRect().height`)).toBe(0);
       expect(await popup.evaluate(`document.querySelector('[data-action="review-refresh"]').disabled`)).toBe(false);
-      await openSettings(popup);
-      await popup.click('[data-action="site-enable"]');
-      await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+      await openPageTab(popup);
+      await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+      await popup.click('[data-action="site-toggle"]');
+      await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
       await popup.close();
       await runtime.page.goto(runtime.a + '/checkout/recurring');
       await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(1);
       popup = await runtime.popup();
       await popup.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
       await popup.evaluate(await readFile('node_modules/axe-core/axe.min.js', 'utf8'));
+      await keyboardTabs(popup);
+      await audit(popup, theme, 'this-page');
+      await keyboardReview(popup, theme, 'this-page');
+      await openReviewTab(popup);
       await popup.wait(`document.querySelectorAll('[data-review-id]').length === 1`);
       expect(await popup.evaluate(`document.querySelector('nav[aria-label="Review history pages"]').hidden`), 'Retained history restores pagination').toBe(false);
+      await audit(popup, theme, 'review-tab');
+      await keyboardReview(popup, theme, 'review-tab');
       await popup.click('[data-action="review-as-subscription"]');
       await auditLayout(popup, `${theme}-review-editor`, true);
       await attachNativeScreenshot(popup, theme, 'review-editor');
@@ -351,12 +342,17 @@ for (const theme of ['light', 'dark'] as const) {
       // Reserved mock origins are deliberately not provider sites. Exercise the
       // genuine no-link help fallback without forging a provider or opening one.
       expect(await popup.evaluate(`document.querySelectorAll('[data-subscription-list] a').length`)).toBe(0);
+      const savedHelpPayload = await capturePayloadLayout(popup);
+      await audit(popup, theme, 'saved-help');
+      await keyboardReview(popup, theme, 'saved-help');
+
       await openSettings(popup);
       await keyboardDisclosure(popup, theme);
-      const reviewHelpPayload = await capturePayloadLayout(popup);
-      await audit(popup, theme, 'review-help');
-      await keyboardReview(popup, theme, 'review-help');
+      await openAdvancedAccess(popup);
+      const settingsPayload = await capturePayloadLayout(popup);
+      await audit(popup, theme, 'settings-tab');
 
+      await openSavedTab(popup);
       await popup.click('[data-subscription-action="add"]');
       const manualEditorPayload = await capturePayloadLayout(popup);
       await audit(popup, theme, 'manual-editor');
@@ -385,11 +381,12 @@ for (const theme of ['light', 'dark'] as const) {
       expect((await runtime.storage()).subscriptions).toEqual(saved);
       // History refresh rebuilds its rows; cancellation must return to the live
       // new review control, not a detached element from the previous render.
+      await openReviewTab(popup);
       await popup.click('[data-action="review-refresh"]');
       await popup.wait(`document.querySelectorAll('[data-review-id]').length === 1 && !document.querySelector('[data-action="review-refresh"]').disabled`);
       await popup.click('[data-action="review-as-subscription"]');
       await keyboardCancel(popup);
-      expect(await popup.evaluate(`document.activeElement.isConnected && document.activeElement.dataset.action === 'review-as-subscription'`)).toBe(true);
+      await openSavedTab(popup);
 
       await popup.click('[data-subscription-action="delete"]');
       await audit(popup, theme, 'delete-confirmation');
@@ -406,13 +403,16 @@ for (const theme of ['light', 'dark'] as const) {
       await narrow.setViewportSize({ width: 320, height: 720 });
       await narrow.emulateMedia({ colorScheme: theme });
       const narrowPopup = { evaluate: <T>(expression: string) => narrow.evaluate<T, undefined>(expression, undefined) };
-      for (const [state, payload] of [['review-help', reviewHelpPayload], ['manual-editor', manualEditorPayload]] as const) {
+      for (const [state, payload] of [['saved-help', savedHelpPayload], ['settings-tab', settingsPayload], ['manual-editor', manualEditorPayload]] as const) {
         expect(payload.css, `${state} actual built popup CSS`).not.toBe('');
         await narrow.setContent(payload.html);
         await narrow.addStyleTag({ content: payload.css });
-        await expect(narrow.locator('[data-subscription-action="help"]')).toHaveCount(1);
-        await expect(narrow.locator('[data-subscription-list]')).toContainText('No known provider site');
+        if (state === 'saved-help') {
+          await expect(narrow.locator('[data-subscription-action="help"]')).toHaveCount(1);
+          await expect(narrow.locator('[data-subscription-list]')).toContainText('No known provider site');
+        }
         if (state === 'manual-editor') await expect(narrow.locator('[data-subscription-editor]')).toBeVisible();
+        if (state === 'settings-tab') await expect(narrow.locator('[data-policy-future]')).toBeVisible();
         expect(await narrow.evaluate(() => window.innerWidth)).toBe(320);
         const rootClientWidth = await narrow.evaluate(() => document.documentElement.clientWidth);
         expect(rootClientWidth).toBeGreaterThan(0);

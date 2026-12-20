@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PackagedRuntime } from './packaged-runtime';
 import { authority, emptyAuthority } from './consent-authority';
-import { openSettings } from './test-helpers';
+import { openPageTab, openSettings } from './test-helpers';
 
 test('native explicit future-site policy enrolls unseen sites and preserves Off/exclusions across restart (synthetic Chrome capability, NOT consent QA)', async () => {
   test.setTimeout(120_000);
@@ -33,7 +33,7 @@ test('native explicit future-site policy enrolls unseen sites and preserves Off/
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
 
     const setup = await runtime.popup();
-    await setup.wait(`document.querySelector('[data-policy-status]').textContent.includes('Not set up')`);
+    await setup.wait(`document.querySelector('[data-policy-status]').textContent.includes('Ask per site')`);
     await openSettings(setup);
     await setup.click('[data-action="policy-on"]');
     await setup.wait(`document.querySelector('[data-policy-status]').textContent.startsWith('Global On')`);
@@ -42,7 +42,6 @@ test('native explicit future-site policy enrolls unseen sites and preserves Off/
     expect(on.futureSites).toBe('ask');
     expect(on.sites).toEqual({});
     expect(on.grants).toEqual({});
-    await setup.click('[aria-label="Analysis settings"] details > summary');
     await setup.click('[data-policy-future]');
     await setup.wait(`document.querySelector('[data-policy-status]').textContent.includes('approved automatically')`);
     expect(authority(await runtime.storage()).futureSites).toBe('approve');
@@ -56,8 +55,9 @@ test('native explicit future-site policy enrolls unseen sites and preserves Off/
       .some((finding: { origin: string }) => finding.origin === runtime.b)).toBe(true);
 
     const exclude = await runtime.popup();
-    await openSettings(exclude);
-    await exclude.click('[data-action="site-disable"]');
+    await openPageTab(exclude);
+    await exclude.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await exclude.click('[data-action="site-toggle"]');
     await exclude.wait(`document.querySelector('[data-site-status]').textContent.includes('Detection disabled')`);
     expect(authority(await runtime.storage()).sites[runtime.b]?.decision).toBe('exclude');
     expect(authority(await runtime.storage()).grants[runtime.b]?.enabled).toBe(false);
@@ -69,7 +69,7 @@ test('native explicit future-site policy enrolls unseen sites and preserves Off/
     const pause = await runtime.popup();
     await openSettings(pause);
     await pause.click('[data-action="policy-off"]');
-    await pause.wait(`document.querySelector('[data-policy-status]').textContent.startsWith('Global Off')`);
+    await pause.wait(`document.querySelector('[data-policy-status]').textContent.includes('paused')`);
     expect(await pause.evaluate(`document.querySelector('[data-action="analyze"]').disabled`)).toBe(true);
     expect(await pause.evaluate(`document.querySelector('[data-action="site-enable"]').disabled`)).toBe(true);
     const off = authority(await runtime.storage());

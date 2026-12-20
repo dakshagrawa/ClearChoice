@@ -2,9 +2,38 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PackagedRuntime } from './packaged-runtime';
 
+export async function openPageTab(popup: Awaited<ReturnType<PackagedRuntime['popup']>>) {
+  if (await popup.evaluate(`document.querySelector('#panel-page')?.hidden === true`)) {
+    await popup.click('#tab-page');
+    await popup.wait(`document.querySelector('#panel-page')?.hidden === false`);
+  }
+}
+
+export async function openReviewTab(popup: Awaited<ReturnType<PackagedRuntime['popup']>>) {
+  if (await popup.evaluate(`document.querySelector('#panel-review')?.hidden === true`)) {
+    await popup.click('#tab-review');
+    await popup.wait(`document.querySelector('#panel-review')?.hidden === false`);
+  }
+}
+
+export async function openSavedTab(popup: Awaited<ReturnType<PackagedRuntime['popup']>>) {
+  if (await popup.evaluate(`document.querySelector('#panel-subscriptions')?.hidden === true`)) {
+    await popup.click('#tab-subscriptions');
+    await popup.wait(`document.querySelector('#panel-subscriptions')?.hidden === false`);
+  }
+}
+
 export async function openSettings(popup: Awaited<ReturnType<PackagedRuntime['popup']>>) {
+  if (await popup.evaluate(`document.querySelector('#panel-settings')?.hidden === true`)) {
+    await popup.click('#tab-settings');
+    await popup.wait(`document.querySelector('#panel-settings')?.hidden === false`);
+  }
+}
+
+export async function openAdvancedAccess(popup: Awaited<ReturnType<PackagedRuntime['popup']>>) {
+  await openSettings(popup);
   if (!await popup.evaluate(`document.querySelector('[data-secondary-settings]')?.open === true`)) {
-    await popup.click('[data-action="open-settings"]');
+    await popup.click('[data-secondary-settings] > summary');
     await popup.wait(`document.querySelector('[data-secondary-settings]')?.open === true`);
   }
 }

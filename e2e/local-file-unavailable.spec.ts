@@ -29,7 +29,7 @@ test('owned local HTML without explicit approval is denied without content injec
     const before = await runtime.storage();
     if (!visibleFileTarget) await popup.click('[data-action="analyze"]');
     const expected = visibleFileTarget
-      ? 'Downloaded HTML requires explicit current-document approval below. Results appear only in this popup.'
+      ? 'Select Analyze this page to check this document locally.'
       : 'Chrome does not allow ClearChoice to analyze this page.';
     await popup.wait(`document.querySelector('[data-analysis-status]').textContent === ${JSON.stringify(expected)}`);
     await pageSession.send('Runtime.evaluate', { expression: 'true' });

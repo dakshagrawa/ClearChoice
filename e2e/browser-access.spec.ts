@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PackagedRuntime } from './packaged-runtime';
 import { authority, emptyAuthority, siteAuthority } from './consent-authority';
-import { openSettings } from './test-helpers';
+import { openPageTab } from './test-helpers';
 
 test('synthetic broad browser capability stays separate from exact-site approval across popup reopen and revoke', async () => {
   test.setTimeout(90000);
@@ -33,20 +33,20 @@ test('synthetic broad browser capability stays separate from exact-site approval
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
 
     const initial = await runtime.popup();
-    await initial.wait(`document.querySelector('[data-browser-access-status]').textContent.includes('is available')`);
+    await initial.wait(`document.querySelector('[data-browser-access-status]').textContent.includes('is granted')`);
     expect(await initial.evaluate(`document.querySelector('[data-action="browser-access"]').disabled`)).toBe(true);
-    await initial.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection off;')`);
+    await initial.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Off.')`);
     const before = await runtime.storage();
     expect(before.reviewHistory ?? []).toEqual([]);
     expect(authority(before)).toEqual(emptyAuthority());
     await initial.close();
 
     const reopened = await runtime.popup();
-    await reopened.wait(`document.querySelector('[data-browser-access-status]').textContent.includes('is available')`);
+    await reopened.wait(`document.querySelector('[data-browser-access-status]').textContent.includes('is granted')`);
     expect(await runtime.storage()).toEqual(before);
-    await openSettings(reopened);
-    await reopened.click('[data-action="site-enable"]');
-    await reopened.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+    await openPageTab(reopened);
+    await reopened.click('[data-action="site-toggle"]');
+    await reopened.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
     expect(authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, true));
     await reopened.close();
     await expect(runtime.page.locator('[data-clearchoice-panel] article').first()).toBeVisible();
@@ -57,8 +57,8 @@ test('synthetic broad browser capability stays separate from exact-site approval
     await runtime.page.goto(runtime.b + '/checkout/recurring');
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
     const other = await runtime.popup();
-    await other.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection off;')`);
-    await other.wait(`document.querySelector('[data-browser-access-status]').textContent.includes('is available')`);
+    await other.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Off.')`);
+    await other.wait(`document.querySelector('[data-browser-access-status]').textContent.includes('is granted')`);
     expect(authority(await runtime.storage()).sites[runtime.b]).toBeUndefined();
     expect(authority(await runtime.storage()).grants[runtime.b]).toBeUndefined();
     expect((await runtime.storage()).reviewHistory).toEqual(accepted);
@@ -67,9 +67,9 @@ test('synthetic broad browser capability stays separate from exact-site approval
     await runtime.page.goto(runtime.a + '/checkout/recurring');
     await expect(runtime.page.locator('[data-clearchoice-panel] article').first()).toBeVisible();
     const off = await runtime.popup();
-    await openSettings(off);
-    await off.click('[data-action="site-disable"]');
-    await off.wait(`document.querySelector('[data-site-status]').textContent.includes('browser site access remains')`);
+    await openPageTab(off);
+    await off.click('[data-action="site-toggle"]');
+    await off.wait(`document.querySelector('[data-site-status]').textContent.includes('Broader Chrome site access remains')`);
     expect(authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, false));
     expect((await runtime.permissions()).scripts).toEqual([]);
     expect(await runtime.worker.evaluate(patterns => chrome.permissions.contains({ origins: patterns }), broad)).toBe(true);
@@ -79,8 +79,8 @@ test('synthetic broad browser capability stays separate from exact-site approval
     expect(await runtime.storage()).toEqual(revoked);
     await runtime.page.goto(runtime.a + '/checkout/recurring');
     const after = await runtime.popup();
-    await after.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection off;')`);
-    await after.wait(`document.querySelector('[data-browser-access-status]').textContent.includes('is available')`);
+    await after.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Off.')`);
+    await after.wait(`document.querySelector('[data-browser-access-status]').textContent.includes('is granted')`);
     expect((await runtime.permissions()).scripts).toEqual([]);
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
     expect(await runtime.storage()).toEqual(revoked);

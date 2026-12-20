@@ -9,7 +9,7 @@ import { isFindingHistory, isSubscriptionCollection, MAX_REVIEW_HISTORY, type Fi
 import { LOCAL_STATE_VERSION, type LocalState } from '../src/shared/storage';
 import { semanticFingerprint } from '../src/shared/semantic-fingerprint';
 import { authority, emptyAuthority, siteAuthority } from './consent-authority';
-import { grantSyntheticOrigins, openSettings } from './test-helpers';
+import { grantSyntheticOrigins, openPageTab, openReviewTab, openSavedTab, openSettings } from './test-helpers';
 
 // TEST-ONLY STORAGE FIXTURES: not organically collected history, elapsed-time,
 // quota failure, in-flight revocation, human toolbar or permission-consent QA.
@@ -50,9 +50,7 @@ async function attachSnapshots(name: string, snapshots: Record<string, unknown>)
 }
 
 async function selectRetention(runtime: PackagedRuntime, popup: Awaited<ReturnType<PackagedRuntime['popup']>>, policy: string) {
-  // Open the owning disclosure through its actual summary before interacting.
-  const summary = '[aria-labelledby="review-heading"] details:has([data-review-retention]) > summary';
-  if (!await popup.evaluate(`document.querySelector('[data-review-retention]').closest('details').open`)) await popup.click(summary);
+  await openSettings(popup);
   await popup.wait(`!document.querySelector('[data-review-retention]').disabled`);
   const before = await runtime.storage();
   const confirmed = await popup.evaluate<string>(`document.querySelector('[data-review-retention]').value`);
@@ -97,6 +95,7 @@ test('TEST-ONLY STORAGE FIXTURE: Never and 90 retain aged records; 7 expires old
     const pruned = await runtime.storage();
     expect(pruned).toEqual({ ...seeded, retentionPolicy: 7, reviewHistory: [fresh] });
     expect(pruned.subscriptions).toEqual(subscriptions);
+    await openSavedTab(popup);
     await popup.click('[data-subscription-action="help"]');
     await popup.wait(`document.querySelector('[data-subscription-list]').textContent.includes('No known provider site; check your billing provider')`);
     expect(await popup.evaluate(`document.querySelectorAll('[data-subscription-list] a').length`)).toBe(0);
@@ -222,12 +221,14 @@ test('TEST-ONLY STORAGE FIXTURE: 500-record boundary rejects a real new mock sca
     const seeded = await seedAndRestart(runtime, history);
     const popup = await runtime.popup();
     // Production popup paginates retained history; storage still contains all 500.
+    await openReviewTab(popup);
     await popup.wait(`document.querySelectorAll('[data-review-id]').length === 100 && document.body.textContent.includes('500 observations need review.') && document.body.textContent.includes('of 500 retained observations')`);
     expect(await runtime.storage()).toEqual(seeded);
     expect((await runtime.permissions()).scripts).toEqual([]);
-    await openSettings(popup);
-    await popup.click('[data-action="site-enable"]');
-    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+    await openPageTab(popup);
+    await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await popup.click('[data-action="site-toggle"]');
+    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
     await popup.close();
     expect((await runtime.permissions()).scripts).toHaveLength(1);
     const enabled = await runtime.storage();
