@@ -1,101 +1,254 @@
 import { mountReview } from './review';
 import { mountFileAnalysis } from './file-session';
 import { mountSubscriptions } from './subscriptions';
-import type { AnalyzeResponse, SiteResponse } from '../shared/messages';
-import { CLEARCHOICE_ANALYZE, CLEARCHOICE_RESTORE, CLEARCHOICE_SITE_STATUS, CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION, CLEARCHOICE_SITE_REVOKE, isLiveAnalyzeResponse, isRestoreResponse, isSiteResponse } from '../shared/messages';
-import { CLEARCHOICE_BROWSER_ACCESS_STATUS, CLEARCHOICE_BROWSER_ACCESS_REQUEST, CLEARCHOICE_SITE_ENABLE, isBrowserAccessResponse } from '../shared/messages';
+import { CLEARCHOICE_MARK_SVG } from '../shared/brand';
+import type { AnalyzeResponse, SiteResponse, PolicyRequest } from '../shared/messages';
+import {
+  CLEARCHOICE_ANALYZE,
+  CLEARCHOICE_RESTORE,
+  CLEARCHOICE_SITE_STATUS,
+  CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION,
+  CLEARCHOICE_SITE_REVOKE,
+  CLEARCHOICE_BROWSER_ACCESS_STATUS,
+  CLEARCHOICE_BROWSER_ACCESS_REQUEST,
+  CLEARCHOICE_SITE_ENABLE,
+  CLEARCHOICE_POLICY_GET,
+  CLEARCHOICE_POLICY_SET,
+  POPUP_SESSION_PORT,
+  isLiveAnalyzeResponse,
+  isRestoreResponse,
+  isSiteResponse,
+  isBrowserAccessResponse,
+  isPolicyResponse,
+} from '../shared/messages';
 import { isGrantOrigin } from '../shared/storage';
 import type { ConsentPolicy } from '../shared/consent-policy';
-import type { PolicyRequest } from '../shared/messages';
-import { CLEARCHOICE_POLICY_GET, CLEARCHOICE_POLICY_SET, isPolicyResponse } from '../shared/messages';
 
 const app = document.querySelector<HTMLElement>('#app');
-
 if (!app) throw new Error('ClearChoice popup root is missing.');
 
+// Keep the MV3 service worker warm while the popup is open (passive, read-only).
+try {
+  const sessionPort = chrome.runtime.connect?.({ name: POPUP_SESSION_PORT });
+  window.addEventListener('pagehide', () => { try { sessionPort?.disconnect(); } catch { /* ignore */ } });
+} catch { /* Non-fatal if worker/connect mock is unavailable. */ }
+
+type TabId = 'page' | 'review' | 'subscriptions' | 'settings';
+
 app.innerHTML = `
-  <main>
+  <div class="cc-shell">
     <header class="popup-header">
-    <h1>ClearChoice</h1>
-    <p>Review recurring charges and paid options. Accessible top-level English checkout text only.</p>
+      <div class="cc-brand">
+        ${CLEARCHOICE_MARK_SVG}
+        <h1>ClearChoice</h1>
+      </div>
+      <span class="cc-global-pill" data-global-pill data-state="unset">Checking…</span>
     </header>
-    <div class="actions">
-      <button type="button" data-action="analyze">Analyze</button>
+
+    <div class="cc-tabs" role="tablist" aria-label="ClearChoice views">
+      <button type="button" class="cc-tab" role="tab" id="tab-page" aria-controls="panel-page" aria-selected="true" data-tab="page">This page</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-review" aria-controls="panel-review" aria-selected="false" tabindex="-1" data-tab="review">Review <span class="cc-tab-badge" data-review-badge hidden>0</span></button>
+      <button type="button" class="cc-tab" role="tab" id="tab-subscriptions" aria-controls="panel-subscriptions" aria-selected="false" tabindex="-1" data-tab="subscriptions">Saved</button>
+      <button type="button" class="cc-tab" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1" data-tab="settings">Settings</button>
     </div>
-    <p data-analysis-status aria-live="polite" role="status">Analyze this tab locally.</p>
-    <p data-critical-status data-policy-status role="status" aria-live="polite">Checking analysis settings…</p>
-    <p data-site-status role="status" aria-live="polite">Checking this site…</p>
-    <p data-browser-error role="status" aria-live="polite" hidden></p>
-    <button type="button" data-action="open-settings">Settings</button>
-    <details data-secondary-settings>
-      <summary>Analysis, site and website access settings</summary>
-      <button type="button" data-action="restore">Restore dismissed findings</button>
-    <section class="site-detection policy-settings" aria-label="Analysis settings">
-      <h2>Analysis settings</h2>
 
-      <div class="site-actions">
-        <button type="button" data-action="policy-on" disabled>Turn Global On</button>
-        <button type="button" data-action="policy-off" disabled>Turn Global Off</button>
-      </div>
-      <p>Global Off pauses all automatic and manual analysis. Saved reviews and subscriptions remain available. Global On preserves site exclusions.</p>
-      <details>
-        <summary>Future site approval</summary>
-        <label class="policy-opt-in"><input type="checkbox" data-policy-future disabled>Approve future sites automatically</label>
-        <p>Explicit opt-in: all future browser-permitted HTTP(S) origins may be analyzed unattended. Chrome access alone is not ClearChoice consent. Turn Global On first to opt in. Returning to ask per site does not remove already approved sites.</p>
-      </details>
-      <p data-policy-site role="status" aria-live="polite"></p>
-    </section>
-    <section class="site-detection" aria-label="Site detection">
-      <h2>Site detection</h2>
-      <p data-site-origin></p>
+    <main>
+      <div id="panel-page" class="cc-tabpanel" role="tabpanel" aria-labelledby="tab-page">
+        <div data-file-mount></div>
 
-      <div class="site-actions">
-      <button type="button" data-action="site-enable" aria-label="Enable detection for this site" disabled>Enable</button>
-      <button type="button" data-action="site-disable" aria-label="Disable detection for this site" disabled>Disable</button>
-      <details>
-        <summary>About site detection</summary>
-      <p>Optional detection on supported English checkout pages only. Observations stay local; panels appear only after findings are saved. Enabling a site does not confirm a completed scan.</p>
-      </details>
+        <section class="cc-card" aria-label="Current site detection">
+          <div class="cc-card-head">
+            <div class="cc-site-meta">
+              <span class="cc-eyebrow">Automatic detection</span>
+              <span class="cc-origin" data-site-origin></span>
+            </div>
+            <button type="button" role="switch" aria-checked="false" class="cc-switch" data-action="site-toggle" aria-label="Automatic detection for this site" disabled>
+              <span class="cc-switch-track" aria-hidden="true"><span class="cc-switch-thumb"></span></span>
+              <span data-switch-label>Off</span>
+            </button>
+          </div>
+          <p class="cc-muted" data-site-status role="status" aria-live="polite">Checking this site…</p>
+          <p class="cc-callout cc-callout-error" data-browser-error role="status" aria-live="polite" hidden></p>
+          <div class="cc-btn-row" data-site-secondary-actions>
+            <button type="button" data-action="site-enable" aria-label="Enable detection for this site" hidden disabled>Enable</button>
+            <button type="button" data-action="site-disable" aria-label="Remove Chrome site access" class="cc-btn-ghost" hidden disabled>Remove access</button>
+            <button type="button" data-action="resume-global" class="cc-btn-primary" hidden disabled>Resume ClearChoice</button>
+          </div>
+        </section>
+
+        <section class="cc-card" aria-label="Manual analysis">
+          <div class="cc-actions-stack">
+            <button type="button" data-action="analyze" class="cc-btn-primary cc-btn-full">Analyze this page</button>
+            <p class="cc-status-line" data-analysis-status role="status" aria-live="polite">Analyze this tab locally.</p>
+            <p class="cc-callout" data-critical-status data-policy-status role="status" aria-live="polite">Checking analysis settings…</p>
+          </div>
+          <div class="cc-btn-row">
+            <button type="button" data-action="restore" class="cc-btn-ghost">Restore dismissed findings</button>
+          </div>
+        </section>
+
+        <button type="button" class="cc-nudge" data-action="open-review" hidden>
+          <span data-nudge-text>0 observations need review</span>
+          <span aria-hidden="true">→</span>
+        </button>
       </div>
-    </section>
-    <section class="site-detection" aria-label="Website access">
-      <h2>Website access (optional)</h2>
-      <p>Chrome website access is separate from ClearChoice approval. Use Enable for this site or explicitly opt in to future-site approval in Analysis settings.</p>
-      <p data-browser-access-status role="status" aria-live="polite">Checking Chrome website access…</p>
-      <button type="button" data-action="browser-access" disabled>Allow website access once</button>
-      <details>
-        <summary>About website access</summary>
-        <p>Optional one-time Chrome permission request for HTTP and HTTPS websites only. This does not approve current or future sites for detection, run a scan, or save findings. Permission stays until removed in Chrome settings; “once” describes setup, not a temporary grant.</p>
-      </details>
-    </section>
-    </details>
-  </main>
+
+      <div id="panel-review" class="cc-tabpanel" role="tabpanel" aria-labelledby="tab-review" hidden>
+        <div data-review-mount></div>
+      </div>
+
+      <div id="panel-subscriptions" class="cc-tabpanel" role="tabpanel" aria-labelledby="tab-subscriptions" hidden>
+        <div data-subscriptions-mount></div>
+      </div>
+
+      <div id="panel-settings" class="cc-tabpanel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+        <section class="cc-card policy-settings" aria-label="Global protection">
+          <h2>Global protection</h2>
+          <div class="cc-segmented" role="group" aria-label="Global protection state">
+            <button type="button" data-action="policy-on" aria-pressed="false" disabled>On</button>
+            <button type="button" data-action="policy-off" aria-pressed="false" disabled>Paused</button>
+          </div>
+          <p class="cc-muted">Paused stops all automatic and manual analysis. Saved history and subscriptions remain available. Turning On preserves site exclusions.</p>
+          <p class="cc-muted" data-policy-site role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="cc-card" aria-label="Future sites">
+          <h2>Future sites</h2>
+          <label class="policy-opt-in">
+            <input type="checkbox" data-policy-future disabled>
+            <span>Approve future browser-permitted sites automatically</span>
+          </label>
+          <p class="cc-muted">Ask per site is the default. Chrome access alone is never ClearChoice consent. Returning to ask per site does not remove already approved sites.</p>
+        </section>
+
+        <section class="cc-card" aria-label="History retention">
+          <h2>History retention</h2>
+          <div data-retention-mount></div>
+        </section>
+
+        <section class="cc-card" aria-label="Advanced access">
+          <details data-secondary-settings class="cc-card-disclosure">
+            <summary>Chrome website access &amp; troubleshooting</summary>
+            <div class="cc-details-body">
+              <p>Chrome website access is separate from ClearChoice site approval. Granting it does not approve any site for automatic detection.</p>
+              <p class="cc-status-line" data-browser-access-status role="status" aria-live="polite">Checking Chrome website access…</p>
+              <div class="cc-btn-row">
+                <button type="button" data-action="browser-access" disabled>Allow website access once</button>
+              </div>
+              <details>
+                <summary>About website access</summary>
+                <div class="cc-details-body">
+                  <p>Optional one-time Chrome permission request for HTTP and HTTPS websites only. Permission stays until removed in Chrome settings; “once” describes setup, not a temporary grant.</p>
+                </div>
+              </details>
+              <details>
+                <summary>About site detection</summary>
+                <div class="cc-details-body">
+                  <p>Optional detection on supported English checkout pages only. Observations stay local; panels appear only after findings are accepted. Enabling a site does not confirm a completed scan.</p>
+                </div>
+              </details>
+            </div>
+          </details>
+        </section>
+      </div>
+    </main>
+
+    <footer class="cc-footer-scope">
+      Local only · No accounts or uploads · English checkouts
+    </footer>
+  </div>
 `;
 
-const reviewRoot = document.createElement('div');
-const subscriptionsRoot = document.createElement('div');
-const secondarySettings = app.querySelector<HTMLDetailsElement>('[data-secondary-settings]')!;
-secondarySettings.before(reviewRoot, subscriptionsRoot);
+const tabButtons = Array.from(app.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+const tabPanels: Record<TabId, HTMLElement> = {
+  page: app.querySelector<HTMLElement>('#panel-page')!,
+  review: app.querySelector<HTMLElement>('#panel-review')!,
+  subscriptions: app.querySelector<HTMLElement>('#panel-subscriptions')!,
+  settings: app.querySelector<HTMLElement>('#panel-settings')!,
+};
+
+function selectTab(id: TabId, focusTab = false): void {
+  for (const btn of tabButtons) {
+    const selected = btn.dataset.tab === id;
+    btn.setAttribute('aria-selected', String(selected));
+    btn.tabIndex = selected ? 0 : -1;
+    if (selected && focusTab) btn.focus();
+  }
+  (Object.keys(tabPanels) as TabId[]).forEach((key) => {
+    tabPanels[key].hidden = key !== id;
+  });
+}
+
+for (const btn of tabButtons) {
+  btn.addEventListener('click', () => selectTab(btn.dataset.tab as TabId));
+  btn.addEventListener('keydown', (event) => {
+    const index = tabButtons.indexOf(btn);
+    let nextIndex = -1;
+    if (event.key.localeCompare('ArrowRight') === 0) nextIndex = (index + 1) % tabButtons.length;
+    else if (event.key.localeCompare('ArrowLeft') === 0) nextIndex = (index - 1 + tabButtons.length) % tabButtons.length;
+    else if (event.key.localeCompare('Home') === 0) nextIndex = 0;
+    else if (event.key.localeCompare('End') === 0) nextIndex = tabButtons.length - 1;
+    if (nextIndex >= 0) {
+      event.preventDefault();
+      selectTab(tabButtons[nextIndex].dataset.tab as TabId, true);
+    }
+  });
+}
+
+const reviewBadge = app.querySelector<HTMLElement>('[data-review-badge]')!;
+const reviewNudge = app.querySelector<HTMLButtonElement>('[data-action="open-review"]')!;
+const reviewNudgeText = app.querySelector<HTMLElement>('[data-nudge-text]')!;
+reviewNudge.addEventListener('click', () => selectTab('review', true));
+
+const subscriptionsRoot = app.querySelector<HTMLElement>('[data-subscriptions-mount]')!;
+const reviewRoot = app.querySelector<HTMLElement>('[data-review-mount]')!;
+const retentionRoot = app.querySelector<HTMLElement>('[data-retention-mount]')!;
+
 const subscriptions = mountSubscriptions(subscriptionsRoot);
-const review = mountReview(reviewRoot, (item, control) => subscriptions.reviewAsSubscription(item, control), subscriptions.invalidateSuggestion);
+const review = mountReview(
+  reviewRoot,
+  (item, control) => {
+    selectTab('subscriptions');
+    subscriptions.reviewAsSubscription(item, control);
+  },
+  subscriptions.invalidateSuggestion,
+  {
+    retentionRoot,
+    onCountsChange(needsReviewCount) {
+      reviewBadge.hidden = needsReviewCount === 0;
+      reviewBadge.textContent = String(needsReviewCount);
+      reviewNudge.hidden = needsReviewCount === 0;
+      reviewNudgeText.textContent = `${needsReviewCount} observation${needsReviewCount === 1 ? '' : 's'} ${needsReviewCount === 1 ? 'needs' : 'need'} review`;
+    },
+  },
+);
 
-const analyzeButton = app.querySelector<HTMLButtonElement>('[data-action="analyze"]');
-const restoreButton = app.querySelector<HTMLButtonElement>('[data-action="restore"]');
-const status = app.querySelector<HTMLParagraphElement>('[data-analysis-status]');
-
-if (!analyzeButton || !restoreButton || !status) throw new Error('ClearChoice popup controls are missing.');
-
+const analyzeButton = app.querySelector<HTMLButtonElement>('[data-action="analyze"]')!;
+const restoreButton = app.querySelector<HTMLButtonElement>('[data-action="restore"]')!;
+const status = app.querySelector<HTMLParagraphElement>('[data-analysis-status]')!;
+const siteToggle = app.querySelector<HTMLButtonElement>('[data-action="site-toggle"]')!;
+const switchLabel = app.querySelector<HTMLElement>('[data-switch-label]')!;
+const siteOrigin = app.querySelector<HTMLElement>('[data-site-origin]')!;
+const siteStatus = app.querySelector<HTMLParagraphElement>('[data-site-status]')!;
 const enableButton = app.querySelector<HTMLButtonElement>('[data-action="site-enable"]')!;
 const disableButton = app.querySelector<HTMLButtonElement>('[data-action="site-disable"]')!;
-const siteStatus = app.querySelector<HTMLParagraphElement>('[data-site-status]')!;
+const resumeGlobalButton = app.querySelector<HTMLButtonElement>('[data-action="resume-global"]')!;
+const globalPill = app.querySelector<HTMLElement>('[data-global-pill]')!;
+const policyStatus = app.querySelector<HTMLElement>('[data-policy-status]')!;
+const policySite = app.querySelector<HTMLElement>('[data-policy-site]')!;
+const policyOn = app.querySelector<HTMLButtonElement>('[data-action="policy-on"]')!;
+const policyOff = app.querySelector<HTMLButtonElement>('[data-action="policy-off"]')!;
+const policyFuture = app.querySelector<HTMLInputElement>('[data-policy-future]')!;
+const browserAccessButton = app.querySelector<HTMLButtonElement>('[data-action="browser-access"]')!;
+const browserAccessStatus = app.querySelector<HTMLElement>('[data-browser-access-status]')!;
+const browserError = app.querySelector<HTMLElement>('[data-browser-error]')!;
+const secondarySettings = app.querySelector<HTMLDetailsElement>('[data-secondary-settings]')!;
+
+const fileAnalysis = mountFileAnalysis(app.querySelector<HTMLElement>('[data-file-mount]')!, () => analysisAllowed());
+
 let site: { id: number; origin: string } | undefined;
-// A settled unsupported/failed lookup can still reach the worker's denial flow.
-// An in-flight or invalidated lookup cannot authorize manual dispatch.
 let targetResolved = false;
 let knownFile = false;
-const fileRoot = document.createElement('div');
-app.querySelector('[data-analysis-status]')!.after(fileRoot);
-const fileAnalysis = mountFileAnalysis(fileRoot, () => analysisAllowed());
 let initialTabId: number | undefined;
 let busy = false;
 let analysisPending = false;
@@ -103,48 +256,76 @@ let revision = 0;
 let enabled = false;
 let permitted = false;
 let workerUnavailable = false;
-const policyStatus = app.querySelector<HTMLElement>('[data-policy-status]')!;
-const policySite = app.querySelector<HTMLElement>('[data-policy-site]')!;
-const policyOn = app.querySelector<HTMLButtonElement>('[data-action="policy-on"]')!;
-const policyOff = app.querySelector<HTMLButtonElement>('[data-action="policy-off"]')!;
-const policyFuture = app.querySelector<HTMLInputElement>('[data-policy-future]')!;
 let policy: ConsentPolicy | undefined;
 let policyKnown = false;
 let policyBusy = false;
 let policyRevision = 0;
+let browserAccessPending = false;
+let browserAccessRevision = 0;
+
 function policyCurrent(token: number): boolean { return app!.isConnected && token === policyRevision; }
 function excluded(): boolean {
   const decision = site && policy?.sites[site.origin]?.decision;
   return decision === 'exclude' || decision === 'legacy-blocked';
 }
-function analysisAllowed(): boolean { return targetResolved && policyKnown && !policyBusy && policy?.global !== 'off' && !excluded(); }
-function renderPolicy(): void {
-  policyOn.disabled = policyBusy || busy || (policyKnown && policy?.global === 'on');
-  policyOff.disabled = policyBusy || busy || (policyKnown && policy?.global === 'off');
-  policyFuture.checked = policy?.futureSites === 'approve';
-  policyFuture.disabled = policyBusy || busy || !policyKnown || policy?.global !== 'on';
-  const decision = site && policy?.sites[site.origin]?.decision;
-  policySite.textContent = !policyKnown ? 'Site approval is unavailable until settings can be confirmed.'
-    : decision === 'exclude' ? 'Excluded from analysis. Use Enable for deliberate fresh approval when Global Off is not active.'
-      : decision === 'legacy-blocked' ? 'Legacy approval blocked: unfinished or uncertain setup. Use Enable for deliberate fresh approval when Global Off is not active.' : '';
+function analysisAllowed(): boolean {
+  return targetResolved && policyKnown && !policyBusy && policy?.global !== 'off' && !excluded();
 }
+
+function renderPolicy(): void {
+  const isOn = policyKnown && policy?.global === 'on';
+  const isOff = policyKnown && policy?.global === 'off';
+  globalPill.dataset.state = isOff ? 'off' : isOn ? 'on' : 'unset';
+  globalPill.textContent = !policyKnown ? 'Unavailable' : isOff ? 'Paused' : isOn ? 'Active' : 'Setup';
+
+  policyOn.disabled = policyBusy || busy || isOn;
+  policyOff.disabled = policyBusy || busy || isOff;
+  policyOn.setAttribute('aria-pressed', String(isOn));
+  policyOff.setAttribute('aria-pressed', String(isOff));
+  resumeGlobalButton.hidden = !isOff;
+  resumeGlobalButton.disabled = policyBusy || busy;
+
+  policyFuture.checked = policy?.futureSites === 'approve';
+  policyFuture.disabled = policyBusy || busy || !policyKnown || !isOn;
+
+  const decision = site && policy?.sites[site.origin]?.decision;
+  policySite.textContent = !policyKnown
+    ? 'Site approval is unavailable until settings can be confirmed.'
+    : decision === 'exclude'
+      ? 'This site is excluded from analysis. Turn on automatic detection to approve it again.'
+      : decision === 'legacy-blocked'
+        ? 'Previous setup was incomplete. Turn on automatic detection to try again.'
+        : '';
+}
+
 function policyUnavailable(unsafe = false): void {
   policyKnown = false;
-  status!.textContent = 'Analysis settings unavailable; analysis is paused in this popup until settings are confirmed.';
-  status!.hidden = true;
+  policyStatus.hidden = false;
+  policyStatus.className = 'cc-callout cc-callout-error';
   policyStatus.textContent = unsafe
-    ? 'Analysis settings are unsafe; durable Global Off could not be confirmed. Remove website access in Chrome settings before restarting the browser.'
-    : 'Analysis settings unavailable; completion is unknown. Analysis is paused in this popup. Reopen to check settings; the last confirmed preference is retained below.';
+    ? 'Could not confirm Global Off. Remove website access in Chrome settings before restarting.'
+    : 'Analysis settings unavailable. Analysis is paused until settings can be confirmed.';
 }
+
 function publishPolicy(value: ConsentPolicy): void {
-  policy = value; policyKnown = true;
-  status!.hidden = value.global === 'off';
-  if (value.global === 'off') status!.textContent = 'Global Off pauses all automatic and manual analysis. Turn Global On to resume.';
-  else if (status!.textContent?.startsWith('Global Off') || status!.textContent?.startsWith('Analysis settings unavailable')) status!.textContent = 'Analyze this tab locally.';
-  policyStatus.textContent = value.global === 'off' ? 'Global Off — all automatic and manual analysis is paused.'
-    : value.global === 'unset' ? 'Not set up — ask per site by default. This is not Global Off.'
-      : `Global On — ${value.futureSites === 'approve' ? 'future browser-permitted sites approved automatically' : 'ask per site'}. Site exclusions are preserved.`;
+  policy = value;
+  policyKnown = true;
+  if (value.global === 'off') {
+    policyStatus.hidden = false;
+    policyStatus.className = 'cc-callout';
+    policyStatus.textContent = 'ClearChoice is paused. Turn protection On to analyze pages.';
+    status.textContent = 'ClearChoice is paused.';
+  } else {
+    policyStatus.hidden = true;
+    policyStatus.textContent = value.global === 'unset'
+      ? 'Ask per site by default.'
+      : `Global On — ${value.futureSites === 'approve' ? 'future browser-permitted sites approved automatically' : 'ask per site'}.`;
+    if (status.textContent?.startsWith('ClearChoice is paused')) {
+      status.textContent = 'Analyze this tab locally.';
+    }
+  }
 }
+
 async function readPolicy(): Promise<void> {
   const token = ++policyRevision;
   try {
@@ -152,9 +333,12 @@ async function readPolicy(): Promise<void> {
     if (!policyCurrent(token)) return;
     if (isPolicyResponse(result) && 'policy' in result) publishPolicy(result.policy);
     else policyUnavailable(isPolicyResponse(result) && 'error' in result && result.error === 'revocation-unsafe');
-  } catch { if (policyCurrent(token)) policyUnavailable(); }
+  } catch {
+    if (policyCurrent(token)) policyUnavailable();
+  }
   if (policyCurrent(token)) controls();
 }
+
 function changePolicy(request: PolicyRequest): void {
   if (policyBusy || busy || !app!.isConnected) return;
   if ('futureSites' in request && (!policyKnown || policy?.global !== 'on')) return;
@@ -168,7 +352,10 @@ function changePolicy(request: PolicyRequest): void {
     if (site !== target || !matches) { invalidateSite(); return false; }
     return true;
   }
-  policyBusy = true; controls();
+  policyBusy = true;
+  controls();
+  policyStatus.hidden = false;
+  policyStatus.className = 'cc-muted';
   policyStatus.textContent = 'Saving analysis settings…';
   void (async () => {
     try {
@@ -176,7 +363,8 @@ function changePolicy(request: PolicyRequest): void {
       if (!policyCurrent(token)) return;
       if (!await current() || !policyCurrent(token)) return;
       if (!isPolicyResponse(ack) || !('policy' in ack)) {
-        policyUnavailable(isPolicyResponse(ack) && 'error' in ack && ack.error === 'revocation-unsafe'); return;
+        policyUnavailable(isPolicyResponse(ack) && 'error' in ack && ack.error === 'revocation-unsafe');
+        return;
       }
       const readback: unknown = await chrome.runtime.sendMessage({ type: CLEARCHOICE_POLICY_GET, version: 1 });
       if (!policyCurrent(token)) return;
@@ -185,58 +373,57 @@ function changePolicy(request: PolicyRequest): void {
         || JSON.stringify(readback.policy) !== JSON.stringify(ack.policy)
         || ('global' in request && readback.policy.global !== request.global)
         || ('futureSites' in request && readback.policy.futureSites !== request.futureSites)) {
-        policyUnavailable(isPolicyResponse(readback) && 'error' in readback && readback.error === 'revocation-unsafe'); return;
+        policyUnavailable(isPolicyResponse(readback) && 'error' in readback && readback.error === 'revocation-unsafe');
+        return;
       }
       publishPolicy(readback.policy);
-    } catch { if (policyCurrent(token)) policyUnavailable(); }
-    finally { if (policyCurrent(token)) { policyBusy = false; controls(); } }
+    } catch {
+      if (policyCurrent(token)) policyUnavailable();
+    } finally {
+      if (policyCurrent(token)) { policyBusy = false; controls(); }
+    }
   })();
 }
+
 policyOn.addEventListener('click', () => { if (!policyOn.disabled) changePolicy({ type: CLEARCHOICE_POLICY_SET, version: 1, global: 'on' }); });
 policyOff.addEventListener('click', () => { if (!policyOff.disabled) changePolicy({ type: CLEARCHOICE_POLICY_SET, version: 1, global: 'off' }); });
+resumeGlobalButton.addEventListener('click', () => { if (!resumeGlobalButton.disabled) changePolicy({ type: CLEARCHOICE_POLICY_SET, version: 1, global: 'on' }); });
 policyFuture.addEventListener('change', () => changePolicy({ type: CLEARCHOICE_POLICY_SET, version: 1, futureSites: policyFuture.checked ? 'approve' : 'ask' }));
-const browserAccessButton = app.querySelector<HTMLButtonElement>('[data-action="browser-access"]')!;
-const browserAccessStatus = app.querySelector<HTMLElement>('[data-browser-access-status]')!;
-const browserError = app.querySelector<HTMLElement>('[data-browser-error]')!;
-app.querySelector<HTMLButtonElement>('[data-action="open-settings"]')!.addEventListener('click', () => {
-  secondarySettings.open = true;
-  const target = policyKnown && policy?.global === 'off' && !policyOn.disabled
-    ? policyOn : secondarySettings.querySelector<HTMLElement>('summary');
-  if (target?.isConnected) target.focus();
-});
-let browserAccessPending = false;
-let browserAccessRevision = 0;
+
 function showBrowserAccess(value: unknown): void {
   const access = isBrowserAccessResponse(value) ? value.permitted : null;
   browserAccessButton.disabled = browserAccessPending || access === true;
   browserAccessStatus.textContent = access === true
-    ? 'Chrome HTTP(S) website access is available. ClearChoice approval is controlled separately in Analysis settings.'
-    : access === false ? 'Chrome HTTP(S) website access is not fully granted. Site approval is separate.'
-      : 'Chrome website access could not be checked. Reopen the popup or check Chrome settings; site approval is separate.';
+    ? 'Chrome HTTP(S) website access is granted. Site approval is still controlled separately.'
+    : access === false
+      ? 'Chrome HTTP(S) website access is not fully granted. Enable per site above or grant access once here.'
+      : 'Chrome website access could not be checked. Check Chrome settings.';
   browserError.textContent = access === null ? browserAccessStatus.textContent : '';
   browserError.hidden = access !== null;
 }
+
 void (async () => {
   const initial = browserAccessRevision;
   let result: unknown;
-  try { result = await chrome.runtime.sendMessage({ type: CLEARCHOICE_BROWSER_ACCESS_STATUS }); } catch { /* Unknown, never enabled. */ }
+  try { result = await chrome.runtime.sendMessage({ type: CLEARCHOICE_BROWSER_ACCESS_STATUS }); } catch { /* Unknown */ }
   if (initial === browserAccessRevision) showBrowserAccess(result);
 })();
+
 browserAccessButton.addEventListener('click', () => {
   if (browserAccessPending || browserAccessButton.disabled) return;
-  browserAccessPending = true; browserAccessRevision++;
+  browserAccessPending = true;
+  browserAccessRevision++;
   browserAccessButton.disabled = true;
-  browserAccessStatus.textContent = 'Waiting for Chrome website access permission…';
-  // No await before send: the worker must receive the trusted popup click turn.
+  browserAccessStatus.textContent = 'Waiting for Chrome permission…';
+  // Synchronous send preserves Chrome's user gesture turn for the worker.
   let completion: Promise<unknown>;
   try { completion = chrome.runtime.sendMessage({ type: CLEARCHOICE_BROWSER_ACCESS_REQUEST }); }
   catch { completion = Promise.reject(new Error('Request failed')); }
   void (async () => {
     let result: unknown;
-    try { result = await completion; } catch { /* Worker still owns completion if the popup closes. */ }
+    try { result = await completion; } catch { /* Worker still owns completion. */ }
     browserAccessPending = false;
     showBrowserAccess(result);
-    // Reopening reads Chrome again; no broad-authority cache or app grant here.
     if (site && !busy) {
       const target = site;
       const currentRevision = revision;
@@ -244,8 +431,11 @@ browserAccessButton.addEventListener('click', () => {
         const response = await siteMessage(CLEARCHOICE_SITE_STATUS, target.origin);
         if (site !== target || revision !== currentRevision || busy || !response.ok) return;
         const matches = await sameSite(target);
-        if (matches && site === target && revision === currentRevision && !busy) { permitted = response.permitted; controls(); }
-      } catch { /* A closed/restricted tab cannot change the capability result or confer site approval. */ }
+        if (matches && site === target && revision === currentRevision && !busy) {
+          permitted = response.permitted;
+          controls();
+        }
+      } catch { /* Ignore closed/restricted tab. */ }
     }
   })();
 });
@@ -255,8 +445,12 @@ function originOf(url: unknown): string | undefined {
   try { const origin = new URL(url).origin; return isGrantOrigin(origin) ? origin : undefined; }
   catch { return undefined; }
 }
+
 async function activeSite(initial = false): Promise<{ id: number; origin: string } | undefined> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).then(tabs => tabs.map(({ id }) => ({ id })));
+  let [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => tabs.map(({ id }) => ({ id })));
+  if (!tab && chrome.tabs.query) {
+    [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).then((tabs) => tabs.map(({ id }) => ({ id })));
+  }
   if (initial) initialTabId = tab?.id;
   if (tab?.id === undefined) return undefined;
   const metadata = await chrome.tabs.get(tab.id).then(({ url }) => ({ origin: originOf(url), file: typeof url === 'string' && /^file:\/\//i.test(url) }));
@@ -264,51 +458,91 @@ async function activeSite(initial = false): Promise<{ id: number; origin: string
   const origin = metadata.origin;
   return origin ? { id: tab.id, origin } : undefined;
 }
+
 async function sameSite(target: { id: number; origin: string }): Promise<boolean> {
   const current = await activeSite();
   return current?.id === target.id && current.origin === target.origin;
 }
+
 async function siteMessage(type: string, origin: string): Promise<SiteResponse> {
   try {
     const response: unknown = await chrome.runtime.sendMessage({ type, origin });
     return isSiteResponse(response) ? response : { ok: false, error: 'request-failed' };
-  } catch { return { ok: false, error: 'request-failed' }; }
+  } catch {
+    return { ok: false, error: 'request-failed' };
+  }
 }
+
 function controls(): void {
-  app!.querySelector('[aria-label="Site detection"]')!.setAttribute('aria-busy', String(busy));
-  analyzeButton!.disabled = busy || analysisPending || !analysisAllowed();
-  restoreButton!.disabled = knownFile || busy || analysisPending || !analysisAllowed();
+  const card = app!.querySelector('[aria-label="Current site detection"]')!;
+  card.setAttribute('aria-busy', String(busy));
+
+  const effectiveOn = enabled && permitted && !excluded() && policy?.global !== 'off';
+  siteToggle.setAttribute('aria-checked', String(effectiveOn));
+  switchLabel.textContent = busy ? 'Saving…' : effectiveOn ? 'On' : 'Off';
+
+  const canEnable = !busy && !policyBusy && policyKnown && policy?.global !== 'off' && !!site && !workerUnavailable && (!enabled || excluded());
+  const canDisable = !busy && !policyBusy && !!site && (policyKnown || permitted) && !(excluded() && !enabled && !permitted);
+
+  enableButton.disabled = !canEnable;
+  disableButton.disabled = !canDisable;
+
+  // Toggle is interactive whenever either enabling or disabling is permitted.
+  siteToggle.disabled = effectiveOn ? !canDisable : !canEnable;
+
+  // Show Remove access when browser access remains while detection is off or unsafe.
+  const showRemoveAccess = !!site && !effectiveOn && permitted;
+  disableButton.hidden = !showRemoveAccess;
+
+  analyzeButton.disabled = busy || analysisPending || !analysisAllowed();
+  restoreButton.disabled = knownFile || busy || analysisPending || !analysisAllowed();
   fileAnalysis.update();
-  enableButton.disabled = busy || policyBusy || !policyKnown || policy?.global === 'off' || !site || workerUnavailable || (enabled && !excluded());
-  disableButton.disabled = busy || policyBusy || !site || (!policyKnown && !permitted) || (excluded() && !enabled && !permitted);
   renderPolicy();
 }
+
 function invalidateSite(): void {
   fileAnalysis.clear();
   site = undefined;
   targetResolved = false;
   revision++;
-  policyRevision++; policyBusy = false; policyUnavailable();
+  policyRevision++;
+  policyBusy = false;
+  policyUnavailable();
   controls();
-  siteStatus.textContent = 'Active tab changed. Reopen the popup for the new site.';
+  siteOrigin.textContent = '';
+  siteStatus.textContent = 'Active tab changed. Reopen ClearChoice for the new page.';
 }
+
 chrome.tabs.onActivated?.addListener(({ tabId }) => { if (!targetResolved || tabId !== initialTabId) invalidateSite(); });
 chrome.tabs.onUpdated?.addListener((tabId, change) => {
   if ((initialTabId === tabId || (!targetResolved && initialTabId === undefined))
     && (change.url !== undefined || change.status === 'loading')) invalidateSite();
 });
 chrome.tabs.onRemoved?.addListener((tabId) => { if (initialTabId === tabId || (!targetResolved && initialTabId === undefined)) invalidateSite(); });
+
 controls();
 void readPolicy();
+
 void (async () => {
   try {
     const target = await activeSite(true);
     if (busy || revision !== 0) return;
     site = target;
     targetResolved = true;
-    if (knownFile) { fileAnalysis.setTarget(true); status.textContent = 'Select Analyze for this downloaded document only.'; }
-    app.querySelector('[data-site-origin]')!.textContent = target?.origin ?? '';
-    if (!target) { controls(); siteStatus.textContent = 'Site detection requires an HTTP(S) page; Chrome restricted pages are unavailable.'; return; }
+    if (knownFile) {
+      fileAnalysis.setTarget(true);
+      siteOrigin.textContent = 'Downloaded HTML file';
+      status.textContent = 'Select Analyze this page to check this document locally.';
+      siteStatus.textContent = 'Automatic detection is not available for local files.';
+      controls();
+      return;
+    }
+    siteOrigin.textContent = target?.origin ?? 'Unsupported page';
+    if (!target) {
+      controls();
+      siteStatus.textContent = 'Automatic detection works on standard HTTP(S) web pages.';
+      return;
+    }
     const response = await siteMessage(CLEARCHOICE_SITE_STATUS, target.origin);
     if (busy || revision !== 0) return;
     if (!await sameSite(target)) { invalidateSite(); return; }
@@ -320,70 +554,78 @@ void (async () => {
       if (revision !== 0 || !await sameSite(target)) { invalidateSite(); return; }
       controls();
       siteStatus.textContent = response.error === 'revocation-unsafe'
-        ? `Detection state is unsafe for ${target.origin}. Remove site access in Chrome settings before restarting the browser.`
+        ? `Detection state is unsafe for ${target.origin}. Remove site access in Chrome settings before restarting.`
         : permitted
-        ? `Could not check detection for ${target.origin}, but browser site access remains. Use Disable or remove access in Chrome settings.`
-        : 'Could not check site detection. Reopen the popup; check Chrome settings if site access remains.';
+          ? `Could not check detection for ${target.origin}, but Chrome site access remains. Use Remove access or Chrome settings.`
+          : 'Could not check site detection. Reopen ClearChoice to retry.';
       return;
     }
     enabled = response.enabled;
     permitted = response.permitted;
     controls();
     siteStatus.textContent = response.enabled && !response.permitted
-      ? 'Detection preference enabled; browser site access is absent. Use Disable to reset, then Enable.'
+      ? 'Detection preference is saved, but Chrome access was removed. Turn On again to re-authorize.'
       : response.enabled
-      ? `Detection enabled for ${target.origin}; browser access granted, not a completed scan.`
-      : response.permitted ? 'Detection off; browser site access remains. Use Disable to remove it.'
-        : 'Detection off; no browser site access.';
+        ? 'On for supported English checkout pages on this site.'
+        : response.permitted
+          ? 'Off. Chrome access remains — turn On to enable or use Remove access.'
+          : 'Off. Turn On to allow ClearChoice on this site.';
   } catch {
     if (revision !== 0) return;
     targetResolved = true;
     controls();
-    siteStatus.textContent = 'Could not check this site. Reopen the popup.';
+    siteStatus.textContent = 'Could not check this site. Reopen ClearChoice.';
   }
 })();
 
 async function recoverEnable(target: { id: number; origin: string }, unsafe = false): Promise<void> {
   async function current(): Promise<boolean> {
     let matches = false;
-    try { matches = await sameSite(target); } catch { /* Cannot verify the target. */ }
+    try { matches = await sameSite(target); } catch { /* Cannot verify target. */ }
     if (site !== target || !matches) { invalidateSite(); return false; }
     return true;
   }
   if (!await current()) return;
   let access: boolean | undefined;
   try { access = await chrome.permissions.contains({ origins: [`${target.origin}/*`] }); }
-  catch { /* Unknown browser access needs a settings remedy. */ }
+  catch { /* Unknown */ }
   if (!await current()) return;
   const response = await siteMessage(CLEARCHOICE_SITE_STATUS, target.origin);
   if (!await current()) return;
-  // Browser access alone cannot establish whether the independent enable completed.
   if (access !== undefined) permitted = access;
   if (access === true && response.ok && response.enabled && response.permitted && !unsafe) {
     enabled = true;
     workerUnavailable = false;
-    siteStatus.textContent = `Detection enabled for ${target.origin}; browser access granted, not a completed scan.`;
+    siteStatus.textContent = 'On for supported English checkout pages on this site.';
     return;
   }
   workerUnavailable = true;
   siteStatus.textContent = unsafe || (!response.ok && response.error === 'revocation-unsafe')
-    ? `Detection state is unsafe for ${target.origin}. Remove site access in Chrome settings before restarting the browser.`
-    : `Could not enable detection with confirmation for ${target.origin}; enable completion is unknown. ${access === true
-      ? 'browser site access remains; use Disable or remove access in Chrome settings.'
-      : access === false ? 'Browser site access is currently absent. Reopen the popup to check detection.'
-        : 'Browser site access could not be checked. Check or remove access in Chrome settings.'}`;
+    ? `Detection state is unsafe for ${target.origin}. Remove site access in Chrome settings before restarting.`
+    : `Could not confirm activation for ${target.origin}. ${access === true
+      ? 'Chrome access remains; use Remove access or reopen to retry.'
+      : access === false ? 'Chrome site access is absent. Reopen ClearChoice to retry.'
+        : 'Chrome access could not be checked. Check Chrome settings.'}`;
 }
 
-enableButton.addEventListener('click', () => {
+function triggerEnable(): void {
   if (busy || !site || enableButton.disabled) return;
   const target = site;
-  busy = true; revision++;
+  busy = true;
+  revision++;
   controls();
-  siteStatus.textContent = `Requesting access to ${target.origin}…`;
-  // Synchronous send preserves Chrome's gesture for the worker's request call.
+  siteStatus.textContent = permitted ? `Enabling detection for ${target.origin}…` : 'Waiting for Chrome permission prompt…';
+  // Synchronous send preserves Chrome's user gesture for permissions.request().
   let completion: Promise<unknown>;
-  try { completion = chrome.runtime.sendMessage({ type: permitted ? CLEARCHOICE_SITE_ENABLE : CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION, origin: target.origin, tabId: target.id }); }
-  catch { completion = Promise.reject(new Error('Enable request failed')); }
+  try {
+    completion = chrome.runtime.sendMessage({
+      type: permitted ? CLEARCHOICE_SITE_ENABLE : CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION,
+      origin: target.origin,
+      tabId: target.id,
+    });
+  } catch {
+    completion = Promise.reject(new Error('Enable request failed'));
+  }
   void (async () => {
     try {
       const result = await completion;
@@ -391,35 +633,48 @@ enableButton.addEventListener('click', () => {
       const matches = await sameSite(target);
       if (site !== target || !matches) {
         site = undefined;
-        siteStatus.textContent = `Active tab changed after the enable request for ${target.origin}. Check this site's detection and access in Chrome settings.`;
+        siteStatus.textContent = `Active tab changed after enabling ${target.origin}. Check site status in ClearChoice.`;
         return;
       }
-      if (!response.ok && response.error === 'permission-denied') { siteStatus.textContent = `Access denied for ${target.origin}; detection remains off.`; return; }
-      if (!response.ok && response.error === 'operation-expired') { invalidateSite(); siteStatus.textContent = 'Enable request expired or the active tab changed. Reopen the popup to check detection.'; return; }
+      if (!response.ok && response.error === 'permission-denied') {
+        siteStatus.textContent = 'Permission denied. Detection remains off — you can turn it On anytime.';
+        return;
+      }
+      if (!response.ok && response.error === 'operation-expired') {
+        invalidateSite();
+        siteStatus.textContent = 'Enable request expired or the tab changed. Reopen ClearChoice to check status.';
+        return;
+      }
       if (!response.ok || !response.enabled || !response.permitted) {
         await recoverEnable(target, !response.ok && response.error === 'revocation-unsafe');
         return;
       }
       enabled = true;
       permitted = response.permitted;
-      siteStatus.textContent = `Detection enabled for ${target.origin}; browser access granted, not a completed scan.`;
+      siteStatus.textContent = 'On for supported English checkout pages on this site.';
       controls();
-    } catch { await recoverEnable(target); }
-    finally { if (site === target && app!.isConnected) await readPolicy(); busy = false; controls(); }
+    } catch {
+      await recoverEnable(target);
+    } finally {
+      if (site === target && app!.isConnected) await readPolicy();
+      busy = false;
+      controls();
+    }
   })();
-});
+}
 
-disableButton.addEventListener('click', () => {
+function triggerDisable(): void {
   if (busy || !site || disableButton.disabled) return;
   const target = site;
-  busy = true; revision++;
+  busy = true;
+  revision++;
   controls();
-  siteStatus.textContent = `Disabling detection for ${target.origin}…`;
+  siteStatus.textContent = `Turning off detection for ${target.origin}…`;
   void (async () => {
     try {
       const beforeRevoke = await sameSite(target);
       if (site !== target) return;
-      if (!beforeRevoke) { site = undefined; siteStatus.textContent = 'Active tab changed. Reopen the popup; no site was changed.'; return; }
+      if (!beforeRevoke) { site = undefined; siteStatus.textContent = 'Active tab changed. No site was changed.'; return; }
       const response = await siteMessage(CLEARCHOICE_SITE_REVOKE, target.origin);
       if (site !== target) return;
       if (response.ok) enabled = response.enabled;
@@ -427,18 +682,16 @@ disableButton.addEventListener('click', () => {
       if (site !== target) return;
       if (!beforeRemoval) {
         site = undefined;
-        siteStatus.textContent = `Active tab changed after revoking ${target.origin}. Browser access may remain; remove it in Chrome settings.`;
+        siteStatus.textContent = `Active tab changed after revoking ${target.origin}. Chrome access may remain.`;
         return;
       }
-      // Removal is exact-site only; a broader Chrome site grant may survive this request.
       let removed = false;
       try { removed = await chrome.permissions.remove({ origins: [`${target.origin}/*`] }); }
-      catch { /* Explicit status below, never claim browser access was removed. */ }
+      catch { /* Handled below */ }
       const stillPermitted = await chrome.permissions.contains({ origins: [`${target.origin}/*`] });
       if (site !== target) return;
-      // Revoking host access can redact tabs.Tab.url without any navigation event.
-      // This is unknown visibility, NOT evidence that the origin still matches.
-      const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+      let [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!active) [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       if (site !== target) return;
       const metadata = active?.id === target.id ? await chrome.tabs.get(target.id) : undefined;
       if (site !== target) return;
@@ -447,85 +700,105 @@ disableButton.addEventListener('click', () => {
         && metadata?.status === 'complete' && metadata.pendingUrl === undefined;
       if (!afterRemoval) {
         if (visibilityLost && response.ok && !response.enabled) {
-          // Report only the already completed exact-origin operation. Do not turn
-          // redacted metadata into current-target authority for any later action.
           permitted = stillPermitted;
-          site = undefined; targetResolved = false; revision++;
+          site = undefined;
+          targetResolved = false;
+          revision++;
           siteStatus.textContent = stillPermitted
-            ? `Detection disabled; browser site access remains for ${target.origin}. Remove website access in Chrome settings if you no longer want it. Reopen the popup to check the current site.`
+            ? 'Detection disabled; Chrome site access remains. Remove it in Chrome settings if desired.'
             : removed
-            ? `Detection disabled and browser site access removed for ${target.origin}. Reopen the popup to check the current site.`
-            : `Detection disabled for ${target.origin}; browser site access is currently absent. Reopen the popup to check the current site.`;
+              ? 'Detection disabled and Chrome site access removed. Reopen ClearChoice to check the current page.'
+              : 'Detection disabled; Chrome site access is absent. Reopen ClearChoice to check the current page.';
           void readPolicy();
           return;
         }
-        invalidateSite(); return;
+        invalidateSite();
+        return;
       }
       permitted = stillPermitted;
-      // Confirmed application revocation is distinct from surviving Chrome access.
       if (!response.ok && !stillPermitted) {
-        siteStatus.textContent = `Application revocation could not be confirmed for ${target.origin}; ${removed ? 'browser site access removed' : 'browser site access is currently absent'}. Reopen to check detection settings.`;
+        siteStatus.textContent = `Revocation could not be confirmed for ${target.origin}; Chrome access is ${removed ? 'removed' : 'absent'}. Reopen to check.`;
         return;
       }
       if (response.ok && !response.enabled && stillPermitted) {
-        siteStatus.textContent = 'Detection disabled; browser site access remains. Remove website access in Chrome settings if you no longer want it.';
+        siteStatus.textContent = 'Detection disabled. Broader Chrome site access remains — remove it in Chrome settings if desired.';
         return;
       }
       if (!response.ok || response.enabled || !removed || stillPermitted) {
-        siteStatus.textContent = `Revocation incomplete for ${target.origin}. Remove site access in Chrome settings before restarting the browser; detection state and browser access may differ.`;
+        siteStatus.textContent = `Revocation incomplete for ${target.origin}. Remove site access in Chrome settings before restarting.`;
         return;
       }
-      siteStatus.textContent = `Detection disabled and browser site access removed for ${target.origin}.`;
+      siteStatus.textContent = 'Off. Detection disabled and Chrome site access removed.';
     } catch {
       if (site !== target) return;
-      siteStatus.textContent = `Revocation could not be confirmed for ${target.origin}. Remove site access in Chrome settings before restarting the browser.`;
-    } finally { if (site === target && app!.isConnected) await readPolicy(); busy = false; controls(); }
+      siteStatus.textContent = `Revocation could not be confirmed for ${target.origin}. Remove site access in Chrome settings before restarting.`;
+    } finally {
+      if (site === target && app!.isConnected) await readPolicy();
+      busy = false;
+      controls();
+    }
   })();
+}
+
+enableButton.addEventListener('click', triggerEnable);
+disableButton.addEventListener('click', triggerDisable);
+siteToggle.addEventListener('click', () => {
+  if (siteToggle.disabled) return;
+  const effectiveOn = enabled && permitted && !excluded() && policy?.global !== 'off';
+  if (effectiveOn) triggerDisable();
+  else triggerEnable();
 });
 
 function findingStatus(count: number): string {
-  if (count === 0) return 'No matching signals in inspected content. This is not a safety guarantee.';
+  if (count === 0) return 'No matching signals found. Not a safety guarantee.';
   if (count === 1) return '1 possible signal found.';
   return `${count} possible signals found.`;
 }
 
 function analysisStatus(response: AnalyzeResponse): string {
   if (!response.ok) {
-    if (response.error === 'local-file-unavailable') return 'Downloaded HTML requires explicit current-document approval. Reopen the toolbar popup and use the Downloaded HTML controls; Chrome file access alone is not approval.';
+    if (response.error === 'local-file-unavailable') return 'Downloaded HTML requires the local-file Analyze flow. Chrome file access alone is not approval.';
     if (response.error === 'restricted-page') return 'Chrome does not allow ClearChoice to analyze this page.';
-    if (response.error === 'injection-failed') return 'ClearChoice could not analyze this tab. Reload it and try again.';
-    return 'ClearChoice could not analyze this page. Reload and try again.';
+    if (response.error === 'injection-failed') return 'Could not analyze this tab. Reload it and try again.';
+    return 'Could not analyze this page. Reload and try again.';
   }
-  if (response.status === 'unsupported-context') return 'This isn’t a supported checkout page. Open a checkout page to use Analyze.';
-  return findingStatus(response.findingCount) + ('version' in response ? ` ${response.savedCount} saved; ${response.pageOnlyCount} page-only (not saved).` : '');
+  if (response.status === 'unsupported-context') return 'Not a supported checkout page. Open a checkout page to analyze.';
+  return findingStatus(response.findingCount) + ('version' in response ? ` ${response.savedCount} saved · ${response.pageOnlyCount} page-only.` : '');
 }
 
 async function analyzeActiveTab(): Promise<AnalyzeResponse> {
   try {
     const response: unknown = await chrome.runtime.sendMessage({ type: CLEARCHOICE_ANALYZE, version: 2 });
     return isLiveAnalyzeResponse(response) ? response : { ok: false, error: 'request-failed' };
-  } catch { return { ok: false, error: 'request-failed' }; }
+  } catch {
+    return { ok: false, error: 'request-failed' };
+  }
 }
+
 async function restoreActiveTab() {
   try {
     const response: unknown = await chrome.runtime.sendMessage({ type: CLEARCHOICE_RESTORE });
     return isRestoreResponse(response) ? response : { ok: false as const, error: 'request-failed' as const };
-  } catch { return { ok: false as const, error: 'request-failed' as const }; }
+  } catch {
+    return { ok: false as const, error: 'request-failed' as const };
+  }
 }
 
 analyzeButton.addEventListener('click', async () => {
   if (analysisPending || busy || !analysisAllowed() || !app!.isConnected) return;
   if (knownFile) { fileAnalysis.analyze(); return; }
   const operationPolicy = policyRevision;
-  analysisPending = true; analyzeButton.disabled = true; restoreButton.disabled = true;
+  analysisPending = true;
+  analyzeButton.disabled = true;
+  restoreButton.disabled = true;
   status.setAttribute('aria-busy', 'true');
   status.textContent = 'Analyzing this tab locally…';
-
   try {
     const response = await analyzeActiveTab();
     if (app!.isConnected && policyRevision === operationPolicy && analysisAllowed()) status.textContent = analysisStatus(response);
   } finally {
-    analysisPending = false; controls();
+    analysisPending = false;
+    controls();
     status.setAttribute('aria-busy', 'false');
     void review.refresh();
   }
@@ -534,18 +807,23 @@ analyzeButton.addEventListener('click', async () => {
 restoreButton.addEventListener('click', async () => {
   if (busy || analysisPending || !analysisAllowed() || !app!.isConnected) return;
   const operationPolicy = policyRevision;
-  analysisPending = true; restoreButton.disabled = true; analyzeButton.disabled = true;
+  analysisPending = true;
+  restoreButton.disabled = true;
+  analyzeButton.disabled = true;
   status.setAttribute('aria-busy', 'true');
   status.textContent = 'Restoring dismissed findings…';
-
   try {
     const response = await restoreActiveTab();
     if (!app!.isConnected || policyRevision !== operationPolicy || !analysisAllowed()) return;
     status.textContent = response.ok
-      ? 'Dismissal is cleared. Analyze again to show findings.'
-      : 'ClearChoice could not restore dismissed findings. Reload and try again.';
+      ? 'Dismissal cleared. Analyze again to show findings.'
+      : 'Could not restore dismissed findings. Reload and try again.';
   } finally {
-    analysisPending = false; controls();
+    analysisPending = false;
+    controls();
     status.setAttribute('aria-busy', 'false');
   }
 });
+
+// Keep existing focus-reveal support wired on all <details> inside the popup.
+void secondarySettings;
