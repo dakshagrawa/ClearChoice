@@ -252,7 +252,7 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
   }
   if (change.status === 'complete') void enrollNavigation(tabId).catch(() => undefined);
 });
-chrome.tabs.onRemoved.addListener(retireTab);
+chrome.tabs.onRemoved.addListener((tabId) => retireTab(tabId));
 chrome.tabs.onActivated.addListener(({ tabId }) => {
   admissionEpoch++;
   for (const owner of fileOwners) if (owner.tabId !== tabId) retireFile(owner);
