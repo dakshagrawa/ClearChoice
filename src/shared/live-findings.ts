@@ -38,7 +38,7 @@ export function isLiveCandidate(value: unknown): value is LiveCandidate {
     && typeof value.screenedExcerpt === 'string' && value.screenedExcerpt.length > 0
     && value.screenedExcerpt.length <= MAX_EXCERPT_LENGTH && safe(value.screenedExcerpt)
     && normalizeVisibleText(value.screenedExcerpt) === value.screenedExcerpt
-    && isStructuredSummary(value.screenedExcerpt);
+    && isStructuredSummary(value.screenedExcerpt, value.kind as LiveKind, value.reason as LiveReason);
 }
 export function toLiveCandidate(raw: { evidence: string; kind: LiveKind; reason: LiveReason }, requestId: string): LiveCandidate | null {
   if (!isValidRequestId(requestId) || !isLivePair(raw.kind, raw.reason)) return null;

@@ -108,12 +108,12 @@ export function renderFileCard(
 
   findings.forEach((finding, index) => {
     const item = document.createElement('article');
-    const summary = isStructuredSummary(finding.screenedExcerpt) && !hasSensitiveSourceEvidence(finding.screenedExcerpt)
+    const summary = isStructuredSummary(finding.screenedExcerpt, finding.kind, finding.reason) && !hasSensitiveSourceEvidence(finding.screenedExcerpt)
       ? finding.screenedExcerpt
       : buildStructuredSummary(
           finding.kind,
           finding.reason,
-          hasSensitiveSourceEvidence(finding.screenedExcerpt) ? '' : finding.screenedExcerpt,
+          hasSensitiveSourceEvidence(finding.screenedExcerpt) || isStructuredSummary(finding.screenedExcerpt) ? '' : finding.screenedExcerpt,
         );
     const cue = extractSummaryCue(finding.kind, summary);
     const labelText = liveTitles[finding.kind];

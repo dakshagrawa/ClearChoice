@@ -530,6 +530,7 @@ it('normalizes legacy non-structured and sensitive stored excerpts on CLEARCHOIC
   const legacyText = 'Your order for Jane Doe (code K9X4M / purple-tiger-42 / AB12) renews at $19.99 per month.';
   const sensitiveText = 'Add protection $5. Password: violet-token.';
   const structuredText = 'Recurring charge detected ($19.99 per month).';
+  const mismatchedText = 'Preselected paid option detected ($5).';
   state.reviewHistory = [
     {
       id: `f_${'1'.repeat(64)}`, origin: 'https://merchant.test',
@@ -549,6 +550,12 @@ it('normalizes legacy non-structured and sensitive stored excerpts on CLEARCHOIC
       opaqueFingerprint: createHash('sha256').update(`recurring-charge\0price-cadence\0${structuredText}`).digest('hex'),
       ordinal: 1, firstSeen: instant, latestSeen: instant, status: 'needs-review',
     },
+    {
+      id: `f_${'4'.repeat(64)}`, origin: 'https://merchant.test',
+      kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: mismatchedText,
+      opaqueFingerprint: createHash('sha256').update(`recurring-charge\0price-cadence\0${mismatchedText}`).digest('hex'),
+      ordinal: 1, firstSeen: instant, latestSeen: instant, status: 'needs-review',
+    },
   ];
   await boot();
   const response = await dispatch({ type: 'CLEARCHOICE_REVIEW_LIST', version: 1, offset: 0, limit: 10 }, popup) as {
@@ -558,8 +565,9 @@ it('normalizes legacy non-structured and sensitive stored excerpts on CLEARCHOIC
     expect.objectContaining({ id: `f_${'1'.repeat(64)}`, screenedExcerpt: 'Automatic renewal language detected.' }),
     expect.objectContaining({ id: `f_${'2'.repeat(64)}`, screenedExcerpt: 'Preselected paid option detected.' }),
     expect.objectContaining({ id: `f_${'3'.repeat(64)}`, screenedExcerpt: 'Recurring charge detected ($19.99 per month).' }),
+    expect.objectContaining({ id: `f_${'4'.repeat(64)}`, screenedExcerpt: 'Recurring charge detected.' }),
   ]);
-  expect(JSON.stringify(response)).not.toMatch(/Jane|Doe|K9X4M|purple-tiger-42|AB12|violet-token/i);
+  expect(JSON.stringify(response)).not.toMatch(/Jane|Doe|K9X4M|purple-tiger-42|AB12|violet-token|Preselected paid option detected \(\$5\)/i);
 });
 
 it('limits history reads and mutations to exact popup sender and request shapes', async () => {

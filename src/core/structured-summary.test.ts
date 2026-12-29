@@ -96,18 +96,35 @@ describe('structured-summary (#533)', () => {
       reason: 'visible-deadline-or-countdown',
       raw: 'Special offer expires in 15 minutes',
       expected: 'Deadline or countdown message detected (15 minutes).',
+      expectedPill: '15 minutes',
+    },
+    {
+      kind: 'deadline-countdown-message',
+      reason: 'visible-deadline-or-countdown',
+      raw: 'Hurry, sale ends in 2 hours',
+      expected: 'Deadline or countdown message detected (2 hours).',
+      expectedPill: '2 hours',
+    },
+    {
+      kind: 'deadline-countdown-message',
+      reason: 'visible-deadline-or-countdown',
+      raw: 'Cart expires in 3 days',
+      expected: 'Deadline or countdown message detected (3 days).',
+      expectedPill: '3 days',
     },
     {
       kind: 'deadline-countdown-message',
       reason: 'visible-deadline-or-countdown',
       raw: 'Cart reserved for TODAY only',
       expected: 'Deadline or countdown message detected (today).',
+      expectedPill: 'today',
     },
     {
       kind: 'deadline-countdown-message',
       reason: 'visible-deadline-or-countdown',
       raw: 'Deal ends may 12',
       expected: 'Deadline or countdown message detected (May 12).',
+      expectedPill: 'May 12',
     },
     {
       kind: 'cancellation-restriction',
@@ -129,7 +146,7 @@ describe('structured-summary (#533)', () => {
     expect(hasUnsafeUrlText(summary)).toBe(false);
     expect(isStructuredSummary(summary)).toBe(true);
     if (expectedPill) {
-      expect(extractSummaryCue('recurring-charge', summary)).toBe(expectedPill);
+      expect(extractSummaryCue(kind, summary)).toBe(expectedPill);
     }
   });
 
@@ -234,5 +251,20 @@ describe('structured-summary (#533)', () => {
       expect(isStructuredSummary(sample)).toBe(false);
     }
     expect(isStructuredSummary(null as unknown as string)).toBe(false);
+  });
+
+  it('does not loosen raw-text deadline duration cue matching outside structured summaries', () => {
+    expect(extractSummaryCue('deadline-countdown-message', 'Offer expires in 15 minutes')).toBe('15 minutes');
+    expect(extractSummaryCue('deadline-countdown-message', 'Cancel 7 days before expiration')).toBeNull();
+    expect(extractSummaryCue('deadline-countdown-message', 'Account locked (15 minutes)')).toBeNull();
+  });
+
+  it('enforces exact (kind, reason) template matching when kind and reason are supplied', () => {
+    expect(isStructuredSummary('Recurring charge detected ($12 per month).', 'recurring-charge', 'price-cadence')).toBe(true);
+    expect(isStructuredSummary('Preselected paid option detected ($5).', 'recurring-charge', 'price-cadence')).toBe(false);
+    expect(isStructuredSummary('Choice button size difference detected.', 'recurring-charge', 'price-cadence')).toBe(false);
+    expect(isStructuredSummary('Automatic renewal language detected ($12 per month).', 'recurring-charge', 'price-cadence')).toBe(false);
+    expect(isStructuredSummary('Recurring charge detected ($12 per month).', 'recurring-charge', undefined)).toBe(false);
+    expect(isStructuredSummary('Recurring charge detected ($12 per month).', undefined, 'price-cadence')).toBe(false);
   });
 });

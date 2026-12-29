@@ -270,6 +270,39 @@ it('renders structured summary only and strips unlabeled tokens even if raw evid
   expect(root.textContent).not.toMatch(/Jane|Doe|K9X4M|purple-tiger-42|AB12/i);
 });
 
+it('renders deadline duration cue pills and normalizes mismatched (kind, reason) structured summaries', () => {
+  const panel = renderPanel({
+    findings: [
+      {
+        id: 'finding-deadline',
+        kind: 'deadline-countdown-message',
+        reason: 'visible-deadline-or-countdown',
+        severity: 'info',
+        title: 'Visible deadline or countdown',
+        explanation: 'The checkout displays a deadline or countdown message.',
+        evidence: 'Deadline or countdown message detected (15 minutes).',
+        selector: 'p:nth-of-type(1)',
+      },
+      {
+        id: 'finding-mismatched',
+        kind: 'recurring-charge',
+        reason: 'price-cadence',
+        severity: 'notice',
+        title: 'Possible recurring charge',
+        explanation: 'Review the schedule and amount.',
+        evidence: 'Choice button size difference detected.',
+        selector: 'p:nth-of-type(2)',
+      },
+    ],
+  }, vi.fn());
+  const articles = panel.shadowRoot!.querySelectorAll('article');
+  expect(articles[0].querySelector('.cc-cue')?.textContent).toBe('15 minutes');
+  expect(articles[0].querySelector('.disclosure-preview')?.textContent).toBe('Deadline or countdown message detected (15 minutes).');
+  expect(articles[1].querySelector('.disclosure-preview')?.textContent).toBe('Recurring charge detected.');
+  expect(articles[1].querySelector('.evidence')?.textContent).toBe('Recurring charge detected.');
+  expect(panel.shadowRoot!.textContent).not.toContain('Choice button size difference detected.');
+});
+
 it('tracks panel ownership via private WeakSet rather than spoofable data attributes', async () => {
   const { isOwnedPanelElement } = await import('../core/owned-panel');
   const spoofed = document.createElement('div');

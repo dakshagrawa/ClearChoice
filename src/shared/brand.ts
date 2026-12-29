@@ -35,6 +35,8 @@ export function extractSummaryCue(kind: string, screenedText: string): string | 
     return price ? price[0].replace(/\s+/g, ' ').trim() : null;
   }
   if (kind === 'deadline-countdown-message') {
+    const structuredDuration = screenedText.match(/^Deadline or countdown message detected \(([1-9]\d{0,3} (?:seconds?|minutes?|hours?|days?))\)\.$/);
+    if (structuredDuration) return structuredDuration[1];
     const span = screenedText.match(/\b(?:in\s+[1-9]\d{0,3}\s+(?:seconds?|minutes?|hours?|days?)|today)\b/i);
     if (span) return span[0].replace(/^in\s+/i, '').trim();
     const date = screenedText.match(/\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+(?:[1-9]|[12]\d|3[01])\b/i);

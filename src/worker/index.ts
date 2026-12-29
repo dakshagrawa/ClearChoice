@@ -570,7 +570,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
       const offset = request.offset as number;
       const findings = history.slice(offset, offset + (request.limit as number)).map((item) => ({
         id: item.id, origin: item.origin, kind: item.kind, reason: item.reason,
-        screenedExcerpt: isStructuredSummary(item.screenedExcerpt) && !hasSensitiveEvidence(item.screenedExcerpt)
+        screenedExcerpt: isStructuredSummary(item.screenedExcerpt, item.kind, item.reason) && !hasSensitiveEvidence(item.screenedExcerpt)
           ? item.screenedExcerpt
           : buildStructuredSummary(item.kind, item.reason, ''),
         firstSeen: item.firstSeen,

@@ -126,18 +126,26 @@ export function buildStructuredSummary(kind: LiveKind, reason: LiveReason, rawEv
   return normalizedCue ? `${spec.base} (${normalizedCue}).` : `${spec.base}.`;
 }
 
+function matchesSpec(text: string, spec: SummarySpec): boolean {
+  if (text === `${spec.base}.`) return true;
+  if (spec.cueRule !== 'none' && text.startsWith(`${spec.base} (`) && text.endsWith(').')) {
+    const cue = text.slice(spec.base.length + 2, -2);
+    return isValidCue(cue, spec.cueRule);
+  }
+  return false;
+}
+
 /**
  * Returns true only when `text` matches a known fixed-template summary with an optional,
  * strictly formatted cue appropriate for that template and zero extra text or unsafe tokens.
+ * When `kind` or `reason` is provided, requires an exact match for that pair's template.
  */
-export function isStructuredSummary(text: string): boolean {
+export function isStructuredSummary(text: string, kind?: LiveKind, reason?: LiveReason): boolean {
   if (typeof text !== 'string') return false;
-  for (const spec of Object.values(SUMMARY_SPECS)) {
-    if (text === `${spec.base}.`) return true;
-    if (spec.cueRule !== 'none' && text.startsWith(`${spec.base} (`) && text.endsWith(').')) {
-      const cue = text.slice(spec.base.length + 2, -2);
-      if (isValidCue(cue, spec.cueRule)) return true;
-    }
+  if (kind !== undefined || reason !== undefined) {
+    const key = `${String(kind)}:${String(reason)}`;
+    if (!Object.hasOwn(SUMMARY_SPECS, key)) return false;
+    return matchesSpec(text, SUMMARY_SPECS[key]);
   }
-  return false;
+  return Object.values(SUMMARY_SPECS).some((spec) => matchesSpec(text, spec));
 }

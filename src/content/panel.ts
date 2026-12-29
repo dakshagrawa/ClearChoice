@@ -180,12 +180,12 @@ export function renderPanel(
 
   for (const [index, finding] of result.findings.entries()) {
     const isPageOnly = pageOnlyIndices.includes(index);
-    const summary = isStructuredSummary(finding.evidence) && !hasSensitiveSourceEvidence(finding.evidence)
+    const summary = isStructuredSummary(finding.evidence, finding.kind, finding.reason) && !hasSensitiveSourceEvidence(finding.evidence)
       ? finding.evidence
       : buildStructuredSummary(
           finding.kind,
           finding.reason,
-          hasSensitiveSourceEvidence(finding.evidence) ? '' : finding.evidence,
+          hasSensitiveSourceEvidence(finding.evidence) || isStructuredSummary(finding.evidence) ? '' : finding.evidence,
         );
     const cue = extractSummaryCue(finding.kind, summary);
 

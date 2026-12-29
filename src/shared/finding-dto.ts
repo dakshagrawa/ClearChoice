@@ -81,7 +81,7 @@ export function isScreenedCandidate(value: unknown): value is ScreenedCandidate 
     && dto.version === SCREENED_CANDIDATE_VERSION
     && isFindingDto({ ...dto, version: FINDING_WIRE_VERSION, opaqueFingerprint: '0'.repeat(64), ordinal: 1 })
     && typeof dto.screenedExcerpt === 'string' && !hasSensitiveEvidence(dto.screenedExcerpt)
-    && isStructuredSummary(dto.screenedExcerpt);
+    && isStructuredSummary(dto.screenedExcerpt, dto.kind as FindingKind, dto.reason as FindingReason);
 }
 
 /** Screen full source and truncated excerpt first, then emit only a fixed structured summary. */

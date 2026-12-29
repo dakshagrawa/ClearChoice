@@ -24,6 +24,8 @@ it('v2 rejects identity, unknown keys, invalid versions/pairs/IDs and unsafe exc
   }
   for (const text of ['', 'A'.repeat(161), '  $10 per month', 'A\nB', 'A  B',
     '$10 per month', 'Your order for Jane Doe (code K9X4M) renews at $10 per month',
+    'Preselected paid option detected ($5).', 'Choice button size difference detected.',
+    'Automatic renewal language detected ($10 per month).',
     'card •••• 1234', 'jane@example.com', 'Account number 12345678', 'CVV 123',
     'https://example.test/path', 'example.com', 'ftp://localhost', '例子.中国',
     '/checkout', '?token=private', '/12345', '/%31', '/续费', 'renewal\u202e monthly']) {

@@ -34,3 +34,25 @@ it('renders structured summary only and strips unlabeled tokens in the file card
   expect(root.querySelector('.evidence')?.textContent).toBe('Automatic renewal language detected ($19.99 per month).');
   expect(root.textContent).not.toMatch(/Jane|Doe|K9X4M|purple-tiger-42|AB12/i);
 });
+
+it('renders deadline duration cue pills and normalizes mismatched (kind, reason) structured summaries in the file card', () => {
+  renderFileCard([
+    {
+      kind: 'deadline-countdown-message',
+      reason: 'visible-deadline-or-countdown',
+      screenedExcerpt: 'Deadline or countdown message detected (15 minutes).',
+    },
+    {
+      kind: 'recurring-charge',
+      reason: 'price-cadence',
+      screenedExcerpt: 'Preselected paid option detected ($5).',
+    },
+  ], 'supported', () => undefined);
+  const root = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!.shadowRoot!;
+  const articles = root.querySelectorAll('article');
+  expect(articles[0].querySelector('.cc-cue')?.textContent).toBe('15 minutes');
+  expect(articles[0].querySelector('.disclosure-preview')?.textContent).toBe('Deadline or countdown message detected (15 minutes).');
+  expect(articles[1].querySelector('.disclosure-preview')?.textContent).toBe('Recurring charge detected.');
+  expect(articles[1].querySelector('.evidence')?.textContent).toBe('Recurring charge detected.');
+  expect(root.textContent).not.toContain('Preselected paid option detected ($5).');
+});

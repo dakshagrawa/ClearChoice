@@ -34,7 +34,17 @@ describe('separate manual live boundary', () => {
     expect(toLiveCandidate(finding(source), 'request')).toBeNull();
   });
   it('rejects malformed leaves and batches', () => {
-    for (const bad of [{ ...candidate, extra: true }, { ...candidate, version: 2 }, { ...candidate, reason: 'unknown' }, { ...candidate, screenedExcerpt: 'unsafe /private' }, { ...candidate, screenedExcerpt: 'Renews every month for $12.' }, { ...candidate, screenedExcerpt: 'Automatic renewal language detected ($12/mo).' }]) expect(isLiveCandidate(bad)).toBe(false);
+    for (const bad of [
+      { ...candidate, extra: true },
+      { ...candidate, version: 2 },
+      { ...candidate, reason: 'unknown' },
+      { ...candidate, screenedExcerpt: 'unsafe /private' },
+      { ...candidate, screenedExcerpt: 'Renews every month for $12.' },
+      { ...candidate, screenedExcerpt: 'Automatic renewal language detected ($12/mo).' },
+      { ...candidate, screenedExcerpt: 'Preselected paid option detected ($5).' },
+      { ...candidate, screenedExcerpt: 'Choice button size difference detected.' },
+      { ...candidate, screenedExcerpt: 'Recurring charge detected ($12 per month).' },
+    ]) expect(isLiveCandidate(bad)).toBe(false);
     expect(isLiveBatch({ ...batch, findings: Array(1) })).toBe(false);
     for (const bad of [{ ...batch, extra: true }, { ...batch, requestId: 'other' }, { ...batch, findings: Array(101).fill(candidate) }]) expect(isLiveBatch(bad)).toBe(false);
   });
