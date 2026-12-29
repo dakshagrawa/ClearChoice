@@ -13,7 +13,7 @@ it('starts only on Analyze, approves fresh ready once, and accepts only matching
  expect(port.postMessage).toHaveBeenLastCalledWith({ type: 'FILE_APPROVE', version: 2, intentId });
  listeners[0]({ type: 'FILE_RESULT', version: 2, intentId: 'b'.repeat(32), status: 'supported', findingCount: 0, findings: [] });
  expect(root.textContent).not.toContain('No matching signals');
- listeners[0]({ type: 'FILE_RESULT', version: 2, intentId, status: 'supported', findingCount: 1, findings: [{ kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: '$12 per month' }] });
+ listeners[0]({ type: 'FILE_RESULT', version: 2, intentId, status: 'supported', findingCount: 1, findings: [{ kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Recurring charge detected ($12 per month).' }] });
  expect(root.textContent).toContain('1 possible signal'); expect(root.textContent).not.toContain('$12 per month'); expect(port.disconnect).toHaveBeenCalled();
 });
 it('uses the main Analyze click as the only file analysis approval', async () => {

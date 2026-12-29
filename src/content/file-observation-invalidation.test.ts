@@ -52,9 +52,10 @@ it.each(['unchanged', 'replace'])('file v2 observed source %s during real observ
   release(null);
   const reply = await pending;
   if (mode === 'unchanged') {
-    expect(reply).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 2, status: 'supported', batch: { findings: [expect.objectContaining({ kind: 'disclosed-fee', screenedExcerpt: 'A service fee applies to this order.' })] } });
+    expect(reply).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 2, status: 'supported', batch: { findings: [expect.objectContaining({ kind: 'disclosed-fee', screenedExcerpt: 'Additional fee disclosed.' })] } });
     expect(await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'observation-scan' })).toEqual({ ok: true, requestId: 'observation-scan' });
-    expect(Array.from(document.querySelectorAll('div')).some(el => el.shadowRoot?.textContent?.includes('A service fee applies to this order.'))).toBe(true);
+    expect(Array.from(document.querySelectorAll('div')).some(el => el.shadowRoot?.textContent?.includes('Additional fee disclosed.'))).toBe(true);
+    expect(Array.from(document.querySelectorAll('div')).some(el => el.shadowRoot?.textContent?.includes('A service fee applies to this order.'))).toBe(false);
   } else {
     expect(reply).toEqual({ ok: false, error: 'request-failed' });
     expect(await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'observation-scan' })).toEqual({ ok: false, error: 'request-failed' });

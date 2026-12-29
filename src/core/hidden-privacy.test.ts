@@ -44,7 +44,7 @@ describe('CSS-hidden checkout privacy', () => {
     expect(classifyCheckoutContext(root)).toBe('supported');
     const batch = await buildFindingBatch(findings(root), 'scan-hidden-ancestor');
     expect(batch.findings.map((finding) => finding.screenedExcerpt)).toEqual([
-      'Visible plan $8 per month', 'Visible protection $5',
+      'Recurring charge detected ($8 per month).', 'Preselected paid option detected ($5).',
     ]);
     expect(JSON.stringify(batch)).not.toContain('Hidden plan');
   });
@@ -77,7 +77,7 @@ describe('CSS-hidden checkout privacy', () => {
       <label><input type="checkbox" checked>Hidden protection $9</label></div>`);
     const batch = await buildFindingBatch(findings(root), 'scan-hidden-css');
     expect(batch.findings.map((finding) => finding.screenedExcerpt)).toEqual([
-      'Visible plan $8 per month', 'Visible protection $5',
+      'Recurring charge detected ($8 per month).', 'Preselected paid option detected ($5).',
     ]);
     expect(JSON.stringify(batch)).not.toContain('Hidden');
     // Content now sends screened v2 candidates; genuine hashing belongs to the worker.

@@ -10,8 +10,8 @@ async function dispatch(message: unknown, sender = { id: 'extension' }) { return
 afterEach(() => { window.dispatchEvent(new Event('pagehide')); vi.useRealTimers(); vi.resetModules(); vi.unstubAllGlobals(); vi.clearAllMocks(); document.body.replaceChildren(); delete (window as Window & { __clearchoiceContentListenerInstalled__?: true }).__clearchoiceContentListenerInstalled__; });
 it('explicit file extraction returns only screened candidates without observer, panel or storage transport', async () => {
  await boot(); const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 1, epoch: 0, requestId: 'file-scan' });
- expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: 2, findings: [{ screenedExcerpt: 'Membership renews automatically for $12 per month until cancelled.' }] } });
- expect(JSON.stringify(result)).not.toMatch(/1234|selector|evidence|origin|file:/);
+ expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: 2, findings: [{ screenedExcerpt: 'Recurring charge detected ($12 per month).' }] } });
+ expect(JSON.stringify(result)).not.toMatch(/1234|selector|evidence|origin|file:|Membership renews/);
  expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_FILE_ADMIT', version: 1, requestId: 'file-scan' }); expect(document.querySelector('[data-clearchoice-panel]')).toBeNull();
  expect(await dispatch({ type: 'CLEARCHOICE_FINDINGS_CHALLENGE', version: 1, requestId: 'file-scan', nonce: 'fresh' })).toMatchObject({ nonce: 'fresh' });
  window.dispatchEvent(new PopStateEvent('popstate'));
@@ -43,7 +43,7 @@ it('publishes screened text once, retires scan authority, and dismisses without 
  expect(await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'wrong-id' })).toEqual({ ok: false, error: 'request-failed' });
  expect(await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'file-scan' })).toEqual({ ok: true, requestId: 'file-scan' });
  const host = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
- expect(host.shadowRoot!.textContent).toContain('Membership renews automatically'); expect(host.shadowRoot!.textContent).not.toContain('1234');
+ expect(host.shadowRoot!.textContent).toContain('Recurring charge detected ($12 per month).'); expect(host.shadowRoot!.textContent).not.toMatch(/1234|Membership renews/);
  expect(await dispatch({ type: 'CLEARCHOICE_FINDINGS_CHALLENGE', version: 1, requestId: 'file-scan', nonce: 'fresh' })).toEqual({ ok: false, error: 'request-failed' });
  expect(await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'file-scan' })).toEqual({ ok: false, error: 'request-failed' });
  host.shadowRoot!.querySelector('button')!.click(); expect(host.isConnected).toBe(false); expect(lookalike.isConnected).toBe(true);
@@ -205,7 +205,8 @@ it('v2 delivers slash evidence and leaves form values untouched', async () => {
  const getter = vi.spyOn(input, 'value', 'get');
  const before = document.querySelector('main')!.innerHTML;
  const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 2, epoch: 0, requestId: 'file-scan' });
- expect(result).toMatchObject({ version: 2, batch: { version: 3, findings: [{ screenedExcerpt: 'Membership renews automatically for $12/mo until cancelled.' }] } });
+ expect(result).toMatchObject({ version: 2, batch: { version: 3, findings: [{ screenedExcerpt: 'Recurring charge detected ($12 per month).' }] } });
+ expect(JSON.stringify(result)).not.toMatch(/Membership renews|\$12\/mo/);
  expect(getter).not.toHaveBeenCalled(); expect(document.querySelector('main')!.innerHTML).toBe(before);
 });
 
@@ -217,12 +218,12 @@ it('screens punctuated private values before v3 file extraction and transient pu
   const allowed = 'Your subscription renews for $12/month. Plan(Annual-Plan-Blue)';
   sections[1].insertAdjacentHTML('afterend', `<section>${allowed}</section>`);
   const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version: 2, epoch: 0, requestId: 'file-scan' });
-  expect(result).toMatchObject({ status: 'supported', batch: { version: 3, findings: [{ screenedExcerpt: allowed }] } });
+  expect(result).toMatchObject({ status: 'supported', batch: { version: 3, findings: [{ screenedExcerpt: 'Recurring charge detected ($12 per month).' }] } });
   expect(await dispatch({ type: 'CLEARCHOICE_FILE_PUBLISH', version: 1, requestId: 'file-scan' }))
     .toEqual({ ok: true, requestId: 'file-scan' });
   const text = Array.from(document.querySelectorAll('div')).map(el => el.shadowRoot?.textContent).join(' ');
-  expect(text).toContain(allowed);
-  expect(text).not.toMatch(/AB12|CUST-918273/);
+  expect(text).toContain('Recurring charge detected ($12 per month).');
+  expect(text).not.toMatch(/AB12|CUST-918273|Annual-Plan-Blue/);
   expect(sendMessage.mock.calls.map(([message]) => message.type)).toEqual(['CLEARCHOICE_FILE_ADMIT']);
 });
 
@@ -247,9 +248,9 @@ it.each([1, 2] as const)('cross-source credential is withheld from file extract 
  const guarded = input.map(el => vi.spyOn(el, 'value', 'get').mockImplementation(() => { throw new Error('form read'); }));
  const before = document.querySelector('main')!.innerHTML;
  const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version, epoch: 0, requestId: 'file-source-privacy' });
- expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1 } });
+ expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1, findings: [{ screenedExcerpt: 'Preselected paid option detected ($11).' }, { screenedExcerpt: 'Recurring charge detected ($11 per month).' }] } });
  const serialized = JSON.stringify(result);
- expect(serialized.includes('Monthly cost $11 per month')).toBe(true);
+ expect(serialized).not.toMatch(/SyntheticMqxZt|Monthly cost|\$8/);
  expect({ markerPresent: serialized.includes('SyntheticMqxZt') }).toEqual({ markerPresent: false });
  expect(guarded.every(spy => spy.mock.calls.length === 0)).toBe(true);
  expect(document.querySelector('main')!.innerHTML).toBe(before);
@@ -266,9 +267,9 @@ it.each([1, 2] as const)('punctuated credential context is withheld from file ex
  const guarded = input.map(el => vi.spyOn(el, 'value', 'get').mockImplementation(() => { throw new Error('form read'); }));
  const before = document.querySelector('main')!.innerHTML;
  const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version, epoch: 0, requestId: 'file-source-privacy' });
- expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1 } });
+ expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1, findings: [{ screenedExcerpt: 'Preselected paid option detected ($11).' }, { screenedExcerpt: 'Recurring charge detected ($11 per month).' }] } });
  const serialized = JSON.stringify(result);
- expect(serialized.includes('Monthly cost $11 per month')).toBe(true);
+ expect(serialized).not.toMatch(/SyntheticMqxZt|Monthly cost|\$8/);
  expect({ markerPresent: serialized.includes('SyntheticMqxZt') }).toEqual({ markerPresent: false });
  expect(guarded.every(spy => spy.mock.calls.length === 0)).toBe(true);
  expect(document.querySelector('main')!.innerHTML).toBe(before);
@@ -286,9 +287,9 @@ it.each([1, 2] as const)('over-budget linked credentials are withheld from file 
  const guarded = input.map(el => vi.spyOn(el, 'value', 'get').mockImplementation(() => { throw new Error('form read'); }));
  const before = document.querySelector('main')!.innerHTML;
  const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version, epoch: 0, requestId: 'file-source-privacy' });
- expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1 } });
+ expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1, findings: [{ screenedExcerpt: 'Preselected paid option detected ($11).' }, { screenedExcerpt: 'Recurring charge detected ($11 per month).' }] } });
  const serialized = JSON.stringify(result);
- expect(serialized.includes('Monthly cost $11 per month')).toBe(true);
+ expect(serialized).not.toMatch(/SyntheticMqxZt|Monthly cost|\$8/);
  expect({ markerPresent: serialized.includes('SyntheticMqxZt') }).toEqual({ markerPresent: false });
  expect(guarded.every(spy => spy.mock.calls.length === 0)).toBe(true);
  expect(document.querySelector('main')!.innerHTML).toBe(before);
@@ -305,10 +306,10 @@ it.each([1, 2] as const)('over-budget clean links retain unrelated file output v
  const guarded = [...document.querySelectorAll('input')].map(el => vi.spyOn(el, 'value', 'get').mockImplementation(() => { throw new Error('form read'); }));
  const before = document.querySelector('main')!.innerHTML;
  const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version, epoch: 0, requestId: 'file-budget-control' });
- expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1 } });
+ expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1, findings: [{ screenedExcerpt: 'Preselected paid option detected ($11).' }, { screenedExcerpt: 'Recurring charge detected ($11 per month).' }] } });
  const serialized = JSON.stringify(result);
- expect(serialized).toContain('Monthly cost $11 per month');
- expect(serialized).not.toContain('Monthly cost $8 per month');
+ expect(serialized).not.toContain('Monthly cost');
+ expect(serialized).not.toContain('$8');
  expect(guarded.every(spy => spy.mock.calls.length === 0)).toBe(true);
  expect(document.querySelector('main')!.innerHTML).toBe(before);
  expect(sendMessage).toHaveBeenCalledTimes(1);
@@ -336,8 +337,9 @@ it.each([[1, true], [2, true], [1, false], [2, false]] as const)(
   const result = await dispatch({ type: 'CLEARCHOICE_FILE_EXTRACT', version, epoch: 0, requestId });
   expect(result).toMatchObject({ type: 'CLEARCHOICE_FILE_EXTRACT', status: 'supported', batch: { version: version + 1 } });
   const serialized = JSON.stringify(result);
-  expect(serialized).toContain(separatePrice);
-  expect({ linkedFindingPresent: serialized.includes(linkedPrice) }).toEqual({ linkedFindingPresent: !incomplete });
+  expect(serialized).toContain('Recurring charge detected ($11 per month).');
+  expect(serialized).not.toContain('Monthly cost');
+  expect({ linkedFindingPresent: serialized.includes('Recurring charge detected ($8 per month).') }).toEqual({ linkedFindingPresent: !incomplete });
   expect(guarded.every(spy => spy.mock.calls.length === 0)).toBe(true);
   expect(document.querySelector('main')!.innerHTML).toBe(before);
   expect(sendMessage.mock.calls).toEqual([[{ type: 'CLEARCHOICE_FILE_ADMIT', version: 1, requestId }]]);

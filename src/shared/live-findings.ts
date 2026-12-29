@@ -1,5 +1,6 @@
 import { normalizeVisibleText } from '../core/normalize';
-import { hasSensitiveEvidence } from '../core/sensitive';
+import { hasSensitiveEvidence, hasSensitiveSourceEvidence } from '../core/sensitive';
+import { buildStructuredSummary, isStructuredSummary } from '../core/structured-summary';
 import type { FindingKind, FindingReason } from '../core/types';
 import { isValidFindingPair, isValidRequestId, isScreenedCandidate, MAX_EXCERPT_LENGTH, MAX_FINDING_BATCH } from './finding-dto';
 import type { ScreenedCandidate } from './finding-dto';
@@ -36,13 +37,23 @@ export function isLiveCandidate(value: unknown): value is LiveCandidate {
     && isValidRequestId(value.requestId) && isLivePair(value.kind, value.reason)
     && typeof value.screenedExcerpt === 'string' && value.screenedExcerpt.length > 0
     && value.screenedExcerpt.length <= MAX_EXCERPT_LENGTH && safe(value.screenedExcerpt)
-    && normalizeVisibleText(value.screenedExcerpt) === value.screenedExcerpt;
+    && normalizeVisibleText(value.screenedExcerpt) === value.screenedExcerpt
+    && isStructuredSummary(value.screenedExcerpt);
 }
 export function toLiveCandidate(raw: { evidence: string; kind: LiveKind; reason: LiveReason }, requestId: string): LiveCandidate | null {
-  if (typeof raw.evidence !== 'string' || !safe(raw.evidence)) return null;
+  if (!isValidRequestId(requestId) || !isLivePair(raw.kind, raw.reason)) return null;
+  if (typeof raw.evidence !== 'string' || !safe(raw.evidence) || hasSensitiveSourceEvidence(raw.evidence)) return null;
   const normalized = normalizeVisibleText(raw.evidence);
-  if (!safe(normalized)) return null;
-  const candidate = { version: 3, requestId, kind: raw.kind, reason: raw.reason, screenedExcerpt: normalized.slice(0, MAX_EXCERPT_LENGTH).trim() };
+  if (!normalized || !safe(normalized) || hasSensitiveSourceEvidence(normalized)) return null;
+  const truncated = normalized.slice(0, MAX_EXCERPT_LENGTH).trim();
+  if (!truncated || !safe(truncated)) return null;
+  const candidate: LiveCandidate = {
+    version: 3,
+    requestId,
+    kind: raw.kind,
+    reason: raw.reason,
+    screenedExcerpt: buildStructuredSummary(raw.kind, raw.reason, normalized),
+  };
   return isLiveCandidate(candidate) ? candidate : null;
 }
 export function isLiveBatch(value: unknown): value is LiveBatch {

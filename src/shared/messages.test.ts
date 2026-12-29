@@ -189,7 +189,7 @@ const dto = toFindingDto(raw, 'req-1', 1, 'a'.repeat(64))!;
 
 it('routes only exact bounded v2 screened batches through existing manual/automatic envelopes', () => {
   const candidate = { version: 2, requestId: 'req-1', kind: dto.kind,
-    reason: dto.reason, screenedExcerpt: dto.screenedExcerpt };
+    reason: dto.reason, screenedExcerpt: 'Recurring charge detected ($10 per month).' };
   const batch = { type: 'CLEARCHOICE_FINDINGS_BATCH', version: 2, requestId: 'req-1', findings: [candidate] };
   expect(isFindingsBatchRequest(batch)).toBe(true);
   expect(isWorkerRequest({ type: 'CLEARCHOICE_SUBMIT', nonce: 'nonce-1', batch })).toBe(true);

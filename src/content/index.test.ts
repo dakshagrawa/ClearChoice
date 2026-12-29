@@ -102,17 +102,22 @@ it('screens punctuated credentials before manual and automatic transport and pan
   const reply = vi.fn();
   addListener.mock.calls[0][0]({ type: 'CLEARCHOICE_ANALYZE', version: 2, requestId: 'manual-punctuation', nonce: 'manual-nonce' }, { id: 'extension' }, reply);
   await vi.waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({
-    ok: true, findingCount: 2, savedCount: 1, pageOnlyCount: 1,
+    ok: true, findingCount: 2, savedCount: 2, pageOnlyCount: 0,
   })));
 
   const requests = sendMessage.mock.calls.map(([message]) => message).filter(message => submitTypes.includes(message.type));
   expect(requests.map(message => message.type)).toEqual(submitTypes);
+  const expectedSummaries = ['Recurring charge detected ($12 per month).', 'Recurring charge detected ($9 per month).'];
   for (const { batch } of requests) {
-    expect(batch.findings.map((item: LiveBatch['findings'][number]) => item.screenedExcerpt)).toEqual([retainedText, pageOnlyText]);
-    expect(partitionLiveBatch(batch)).toMatchObject({ retained: [{ screenedExcerpt: retainedText }], pageOnlyIndices: [1] });
+    expect(batch.findings.map((item: LiveBatch['findings'][number]) => item.screenedExcerpt)).toEqual(expectedSummaries);
+    expect(partitionLiveBatch(batch)).toMatchObject({
+      retained: expectedSummaries.map(screenedExcerpt => ({ screenedExcerpt })),
+      pageOnlyIndices: [],
+    });
   }
-  expect(ownedPanel()?.shadowRoot?.textContent).toContain('iPhone15Pro');
-  expect(ownedPanel()?.shadowRoot?.textContent).not.toMatch(/AB12|CUST-918273/);
+  expect(ownedPanel()?.shadowRoot?.textContent).toContain('$12/mo');
+  expect(ownedPanel()?.shadowRoot?.textContent).toContain('$9/mo');
+  expect(ownedPanel()?.shadowRoot?.textContent).not.toMatch(/AB12|CUST-918273|Annual-Plan-Blue|iPhone15Pro/);
 });
 
 it('SPA exit clears a manual replacement of an automatic panel without resubmitting hidden findings', async () => {
@@ -1239,7 +1244,7 @@ it.each([
 ])('refuses old or malformed automatic live receipts %#', async reply => {
   const { sendMessage } = installChrome();
   const { submitAutomaticObservation } = await import('./index');
-  const batch = { type: 'CLEARCHOICE_FINDINGS_BATCH' as const, version: 3 as const, requestId: 'live-1', findings: [{ version: 3 as const, requestId: 'live-1', kind: 'recurring-charge' as const, reason: 'price-cadence' as const, screenedExcerpt: 'Plan renews for $12/mo.' }] };
+  const batch = { type: 'CLEARCHOICE_FINDINGS_BATCH' as const, version: 3 as const, requestId: 'live-1', findings: [{ version: 3 as const, requestId: 'live-1', kind: 'recurring-charge' as const, reason: 'price-cadence' as const, screenedExcerpt: 'Recurring charge detected ($12 per month).' }] };
   sendMessage.mockResolvedValueOnce(reply);
   await expect(submitAutomaticObservation(1, batch)).rejects.toThrow('Automatic observation refused');
 });
@@ -1256,7 +1261,7 @@ it.each(['manual','automatic','file'].flatMap(mode=>[1,2].map(offers=>({mode,off
  document.body.innerHTML='<main><aside>Order summary — Subtotal: $24</aside><div><input id="group-a" type="checkbox" checked aria-describedby="price-a"><div><label for="group-a">VIP A</label><p id="price-a">$5/month</p></div></div><button>Place order</button></main>';
  if(offers===2)document.querySelector('main')!.insertAdjacentHTML('beforeend','<div><input id="group-b" type="checkbox" checked aria-describedby="price-b"><div><label for="group-b">VIP B</label><p id="price-b">$9 per month</p></div></div>');
  await import('./index');const listener=addListener.mock.calls[0][0];const call=(request:unknown)=>new Promise(resolve=>listener(request,{id:'extension'},resolve));
- if(mode==='manual')expect(await call({type:'CLEARCHOICE_ANALYZE',version:2,requestId:'group-scan',nonce:'group-nonce'})).toMatchObject({ok:true,findingCount:2*offers,savedCount:offers===2?2:0,pageOnlyCount:2});
+ if(mode==='manual')expect(await call({type:'CLEARCHOICE_ANALYZE',version:2,requestId:'group-scan',nonce:'group-nonce'})).toMatchObject({ok:true,findingCount:2*offers,savedCount:2*offers,pageOnlyCount:0});
  if(mode==='file'){expect(await call({type:'CLEARCHOICE_FILE_EXTRACT',version:2,epoch:0,requestId:'group-file'})).toMatchObject({batch:{findings:expect.any(Array)}});expect(await call({type:'CLEARCHOICE_FILE_PUBLISH',version:1,requestId:'group-file'})).toMatchObject({ok:true});}
  await vi.waitFor(()=>expect(Array.from(document.querySelectorAll<HTMLElement>('aside,div')).find(el=>el.shadowRoot?.querySelector('[data-offer-group]'))).toBeDefined());
  const host=Array.from(document.querySelectorAll<HTMLElement>('aside,div')).find(el=>el.shadowRoot?.querySelector('[data-offer-group]'))!;expect(host.shadowRoot!.querySelectorAll('[data-offer-group]')).toHaveLength(offers);expect(host.shadowRoot!.textContent).toContain('2 related signals');expect(host.shadowRoot!.querySelectorAll('.evidence,.excerpt')).toHaveLength(2*offers);

@@ -21,3 +21,16 @@ it('keeps the file disclosure accessible label exact in both states',()=>{
  const host=Array.from(document.querySelectorAll('div')).find(el=>el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;const button=host.shadowRoot!.querySelector<HTMLButtonElement>('[data-finding-disclosure]')!;
  expect(button.getAttribute('aria-label')).toBe('Disclosed fee');button.click();expect(button.getAttribute('aria-label')).toBe('Disclosed fee');button.click();expect(button.getAttribute('aria-label')).toBe('Disclosed fee');
 });
+
+it('renders structured summary only and strips unlabeled tokens in the file card DOM', () => {
+  renderFileCard([{
+    kind: 'recurring-charge',
+    reason: 'renewal-language',
+    screenedExcerpt: 'Your order for Jane Doe (code K9X4M / purple-tiger-42 / AB12) renews at $19.99/mo',
+  }], 'supported', () => undefined);
+  const root = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!.shadowRoot!;
+  expect(root.querySelector('.cc-cue')?.textContent).toBe('$19.99/mo');
+  expect(root.querySelector('.disclosure-preview')?.textContent).toBe('Automatic renewal language detected ($19.99 per month).');
+  expect(root.querySelector('.evidence')?.textContent).toBe('Automatic renewal language detected ($19.99 per month).');
+  expect(root.textContent).not.toMatch(/Jane|Doe|K9X4M|purple-tiger-42|AB12/i);
+});

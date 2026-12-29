@@ -39,7 +39,7 @@ function geometry() {
 afterEach(async () => { window.dispatchEvent(new Event('pagehide')); (await import('./panel')).removePanel(); vi.restoreAllMocks(); vi.resetModules(); vi.unstubAllGlobals(); delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint; document.body.replaceChildren(); delete (window as Window & { __clearchoiceContentListenerInstalled__?: true }).__clearchoiceContentListenerInstalled__; entered = 0; });
 
 
-const fee = 'A service fee applies to this order.';
+const fee = 'Additional fee disclosed.';
 const panel = () => document.querySelector('aside[data-clearchoice-panel]');
 
 async function bootWeb(auto: boolean) {

@@ -96,7 +96,8 @@ it('payload-level accessibility: renders a semantic non-modal polite panel with 
   const content = panel?.shadowRoot ?? panel;
   expect(content?.textContent).toContain('Preselected paid option');
   expect(content?.textContent).toContain('This option is already selected and may add a cost. Review it before continuing.');
-  expect(content?.textContent).toContain('Add protection for $5');
+  expect(content?.textContent).toContain('Preselected paid option detected ($5).');
+  expect(content?.textContent).not.toContain('Add protection for $5');
   expect(content?.textContent).toContain('Why this was flagged');
   expect(content?.textContent).toContain('It was already selected and describes a paid option.');
 
@@ -240,13 +241,33 @@ it('displays a compact figure cue pill, single-line preview, and temporary Highl
   }, vi.fn(), [], show);
   const root = panel.shadowRoot!;
   expect(root.querySelector('.cc-cue')?.textContent).toBe('$19.99/mo');
-  expect(root.querySelector('.disclosure-preview')?.textContent).toContain('$19.99 per month');
+  expect(root.querySelector('.disclosure-preview')?.textContent).toBe('Recurring charge detected ($19.99 per month).');
   const disclosure = root.querySelector<HTMLButtonElement>('[data-finding-disclosure]')!;
   disclosure.click();
   const action = root.querySelector<HTMLButtonElement>('[data-show-on-page]')!;
   action.click();
   expect(show).toHaveBeenCalledWith('finding-cue');
   expect(action.textContent).toBe('Highlighted on page');
+});
+
+it('renders structured summary only and strips unlabeled tokens even if raw evidence reaches renderPanel', () => {
+  const panel = renderPanel({
+    findings: [{
+      id: 'finding-secret',
+      kind: 'recurring-charge',
+      reason: 'renewal-language',
+      severity: 'notice',
+      title: 'Possible recurring charge',
+      explanation: 'Review the schedule and amount.',
+      evidence: 'Your order for Jane Doe (code K9X4M / purple-tiger-42 / AB12) renews at $19.99/mo',
+      selector: 'p:nth-of-type(1)',
+    }],
+  }, vi.fn());
+  const root = panel.shadowRoot!;
+  expect(root.querySelector('.cc-cue')?.textContent).toBe('$19.99/mo');
+  expect(root.querySelector('.disclosure-preview')?.textContent).toBe('Automatic renewal language detected ($19.99 per month).');
+  expect(root.querySelector('.evidence')?.textContent).toBe('Automatic renewal language detected ($19.99 per month).');
+  expect(root.textContent).not.toMatch(/Jane|Doe|K9X4M|purple-tiger-42|AB12/i);
 });
 
 it('tracks panel ownership via private WeakSet rather than spoofable data attributes', async () => {

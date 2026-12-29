@@ -26,7 +26,7 @@ it('keeps the exact file protocol separate from persistent/generic worker reques
  }
 });
 it('validates matching accepted counts and rejects unsafe/surplus popup output', () => {
- const finding = { kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: '$12 per month' };
+ const finding = { kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Recurring charge detected ($12 per month).' };
  const result = { type: 'FILE_RESULT', version: 1, intentId, status: 'supported', findingCount: 1, findings: [finding] };
  expect(isFilePortResponse(result)).toBe(true);
  for (const invalid of [{ ...result, findingCount: 0 }, { ...result, path: 'secret' }, { ...result, findings: [{ ...finding, screenedExcerpt: 'file:///private/secret' }] }, { ...result, findings: [{ ...finding, screenedExcerpt: 'Renews at $12 per month C:\\Users\\Private' }] }, { ...result, findings: [{ ...finding, id: 'persistent' }] }]) expect(isFilePortResponse(invalid)).toBe(false);
@@ -44,7 +44,7 @@ it('rejects unscoped, malformed or non-finite cleanup epochs', () => {
 });
 
 it('v2 has separate exact live file wire shapes and preserves strict v1', () => {
- const finding = { kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: '$12/mo' };
+ const finding = { kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Recurring charge detected ($12 per month).' };
  const result = { type: 'FILE_RESULT', version: 2, intentId, status: 'supported', findingCount: 1, findings: [finding] };
  const batch = { type: 'CLEARCHOICE_FINDINGS_BATCH', version: 3, requestId: 'scan', findings: [{ ...finding, version: 3, requestId: 'scan' }] };
  const extracted = { type: 'CLEARCHOICE_FILE_EXTRACT', version: 2, requestId: 'scan', status: 'supported', batch };

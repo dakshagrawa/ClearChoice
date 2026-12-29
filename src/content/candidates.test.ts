@@ -25,7 +25,7 @@ it('transports screened bounded candidates without content-side SubtleCrypto', a
   expect(batch).toEqual({
     type: 'CLEARCHOICE_FINDINGS_BATCH', version: 2, requestId: id,
     findings: [{ version: 2, requestId: id, kind: 'recurring-charge', reason: 'price-cadence',
-      screenedExcerpt: 'Plan costs $12 per month' }],
+      screenedExcerpt: 'Recurring charge detected ($12 per month).' }],
   });
   expect(isFindingsBatchRequest(batch)).toBe(true);
 });
@@ -89,7 +89,7 @@ it('screens whole candidate evidence and excludes sensitive candidates without h
     const { batch, eligibleFindings } = await buildFindingBatchWithSources([sensitive, safe], requestId);
     expect(eligibleFindings).toEqual([safe]);
     expect(batch.findings).toHaveLength(1);
-    expect(batch.findings[0]?.screenedExcerpt).toBe(safe.evidence);
+    expect(batch.findings[0]?.screenedExcerpt).toBe('Recurring charge detected ($12 per month).');
     expect(digest).not.toHaveBeenCalled();
     expect(JSON.stringify(batch)).not.toMatch(/secret|1234|selector|evidence/);
   } finally { digest.mockRestore(); }
@@ -109,7 +109,7 @@ it('uses upstream detectors to exclude editable/form values and sensitive labels
   ];
   const batch = await buildFindingBatch(findings, requestId);
   expect(batch.findings.map((f) => f.screenedExcerpt)).toEqual([
-    'Plan costs $12 per month', 'Protection $7',
+    'Recurring charge detected ($12 per month).', 'Preselected paid option detected ($7).',
   ]);
   expect(JSON.stringify(batch)).not.toMatch(/411111|1234|\$15|\$20|card/i);
 });
@@ -122,7 +122,7 @@ it('preserves caller DOM order and exact source mapping even with identical sele
   const { batch, eligibleFindings } = await buildFindingBatchWithSources(ordered, requestId);
   expect(eligibleFindings).toEqual(ordered);
   expect(batch.findings.map(({ screenedExcerpt }) => screenedExcerpt)).toEqual([
-    first.evidence, middle.evidence, first.evidence,
+    'Recurring charge detected ($12 per month).', 'Recurring charge detected ($15 per month).', 'Recurring charge detected ($12 per month).',
   ]);
   expect(await buildFindingBatch(ordered, requestId)).toEqual(batch);
 });
@@ -194,15 +194,16 @@ it.each([
   expect([v2.batch.findings.length, v2.eligibleFindings.length, v3.batch.findings.length, v3.eligibleFindings.length]).toEqual([1, 1, 1, 1]);
 });
 
-it('A1 keeps monetary slash evidence live in v3 and out of retained v2 history', async () => {
+it('A1 keeps monetary slash evidence out of v2 and emits slash-free structured summary in v3', async () => {
   document.body.innerHTML = '<main><aside>Order summary — Subtotal: $24</aside><section>Membership renews automatically for $12/mo.</section><button>Place order</button></main>';
   const findings = detectRecurringCharges(document.body);
   expect(findings).toHaveLength(1);
   expect((await buildFindingBatchWithSources(findings, requestId)).batch.findings).toHaveLength(0);
   const { batch } = await buildLiveFindingBatchWithSources(findings, requestId);
   expect(batch.findings).toHaveLength(1);
+  expect(batch.findings[0]?.screenedExcerpt).toBe('Recurring charge detected ($12 per month).');
   const { partitionLiveBatch } = await import('../shared/live-findings');
-  expect(partitionLiveBatch(batch)).toEqual({ retained: [], pageOnlyIndices: [0] });
+  expect(partitionLiveBatch(batch)).toEqual({ retained: [{ ...batch.findings[0], version: 2 }], pageOnlyIndices: [] });
 });
 
 it.each(['Password', 'License Code'])('A1 screens complete injected provenance beyond the excerpt for %s', async (label) => {
@@ -387,6 +388,43 @@ it.each([
   expect(findings).toHaveLength(1);
   expect((await buildFindingBatchWithSources(findings, requestId)).batch.findings).toHaveLength(v2Count);
   expect((await buildLiveFindingBatchWithSources(findings, requestId)).batch.findings).toHaveLength(v3Count);
+});
+
+it('Review Focus #1: unlabeled tokens never appear in v3 batch.findings while Show on page highlights the live element', async () => {
+  const { createSourceActions } = await import('./source-actions');
+  const originalNav = Object.getOwnPropertyDescriptor(window, 'navigation');
+  const fakeNav = Object.assign(new EventTarget(), { currentEntry: { key: 'entry-1' } });
+  Object.defineProperty(window, 'navigation', { configurable: true, value: fakeNav });
+  const getComputed = vi.spyOn(window, 'getComputedStyle').mockImplementation(() => ({
+    display: 'block', visibility: 'visible', opacity: '1', fontSize: '16px', contentVisibility: 'visible',
+    color: 'rgb(0, 0, 0)', getPropertyValue: (name: string) => name === '-webkit-text-fill-color' ? 'rgb(0, 0, 0)' : '0px',
+    textShadow: 'none', clipPath: 'none', clip: 'auto', filter: 'none', maskImage: 'none',
+    transform: 'none', translate: 'none', rotate: 'none', scale: 'none', perspective: 'none',
+    overflowX: 'visible', overflowY: 'visible',
+  }) as unknown as CSSStyleDeclaration);
+  document.body.innerHTML = '<main><h1>Checkout</h1><p>Order summary</p><p>Total $19.99</p><p id="target">Your order for Jane Doe (code K9X4M / purple-tiger-42 / AB12) renews at $19.99/mo</p><button>Place order</button></main>';
+  const target = document.getElementById('target')!;
+  vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({ left: 10, top: 20, right: 200, bottom: 50, width: 190, height: 30 } as DOMRect);
+  vi.spyOn(document.querySelector('main')!, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, right: 300, bottom: 300, width: 300, height: 300 } as DOMRect);
+  vi.spyOn(document.body, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, right: 300, bottom: 300, width: 300, height: 300 } as DOMRect);
+  vi.spyOn(document.documentElement, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, right: 300, bottom: 300, width: 300, height: 300 } as DOMRect);
+  try {
+    const findings = detectRecurringCharges(document.body);
+    expect(findings).toHaveLength(1);
+    const { batch, eligibleFindings } = await buildLiveFindingBatchWithSources(findings, requestId);
+    expect(batch.findings).toHaveLength(1);
+    expect(batch.findings[0].screenedExcerpt).toBe('Recurring charge detected ($19.99 per month).');
+    expect(JSON.stringify(batch)).not.toMatch(/Jane|Doe|K9X4M|purple-tiger-42|AB12|CUST-918273/i);
+    const actions = createSourceActions(eligibleFindings, () => true);
+    expect(actions.show(eligibleFindings[0].id)).toBe(true);
+    expect(document.querySelector('[data-clearchoice-source-outline]')).not.toBeNull();
+    actions.stop();
+  } finally {
+    getComputed.mockRestore();
+    vi.restoreAllMocks();
+    if (originalNav) Object.defineProperty(window, 'navigation', originalNav);
+    else delete (window as { navigation?: unknown }).navigation;
+  }
 });
 
 it('T04 #533 keeps raw SKU detector compatibility and legacy DTO decoding unchanged', async () => {

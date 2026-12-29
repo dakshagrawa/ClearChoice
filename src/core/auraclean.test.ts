@@ -16,13 +16,27 @@ function mount(html: string) {
   return document.body;
 }
 describe('AuraClean supplied mock regression (offline mounted DOM, not native consent)', () => {
-  it('retains the safe automatic monthly recurring charges disclosure through screening', async () => {
+  it('emits structured summaries for all 3 cohesive AuraClean notices through v3 screening', async () => {
+    const { buildLiveFindingBatchWithSources } = await import('../content/candidates');
+    const root = mount(supplied);
+    expect(classifyCheckoutContext(root)).toBe('supported');
+    const raw = detectRecurringCharges(root);
+    expect(raw).toHaveLength(3);
+    const { batch } = await buildLiveFindingBatchWithSources(raw, 'auraclean-live');
+    expect(batch.findings).toHaveLength(3);
+    expect(batch.findings.every(item => item.kind === 'recurring-charge')).toBe(true);
+    expect(batch.findings.some(item => item.screenedExcerpt.includes('($29.99 per month)'))).toBe(true);
+    expect(batch.findings.some(item => item.screenedExcerpt.includes('($19.99 per month)'))).toBe(true);
+    expect(JSON.stringify(batch)).not.toMatch(/John|4242|example\.com|subscription box|file:|automatic monthly recurring charges|Billed at/i);
+  });
+  it('retains the safe automatic monthly recurring charges disclosure as a structured summary in v2', async () => {
     const root = mount(supplied);
     expect(classifyCheckoutContext(root)).toBe('supported');
     const batch = await buildFindingBatch(detectRecurringCharges(root), 'auraclean');
-    expect(batch.findings.some(item => item.screenedExcerpt.includes('automatic monthly recurring charges'))).toBe(true);
-    expect(batch.findings.every(item => item.kind === 'recurring-charge')).toBe(true);
-    expect(JSON.stringify(batch)).not.toMatch(/John|4242|example.com|subscription box|file:/);
+    expect(batch.findings).toHaveLength(1);
+    expect(batch.findings[0].kind).toBe('recurring-charge');
+    expect(batch.findings[0].screenedExcerpt).toBe('Subscription language detected ($19.99).');
+    expect(JSON.stringify(batch)).not.toMatch(/John|4242|example.com|subscription box|file:|automatic monthly recurring charges/);
   });
   it('documents the separate slash-cadence privacy rejection without weakening it', async () => {
     const root = mount('<p>Billed at <span>$19.99/month</span> after a 7-day trial.</p>');

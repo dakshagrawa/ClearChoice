@@ -164,7 +164,7 @@ it('review observation and cancel never create; blank confirmation fields requir
   const control = reviewRoot.querySelector<HTMLButtonElement>('[data-action="review-as-subscription"]')!;
   control.click();
   for (const name of ['merchant', 'amount', 'currency', 'cadence']) expect((root.querySelector(`[name="${name}"]`) as HTMLInputElement).value).toBe('');
-  expect(root.textContent).toContain(item.origin); expect(root.textContent).toContain(item.kind); expect(root.textContent).toContain(item.screenedExcerpt);
+  expect(root.textContent).toContain(item.origin); expect(root.textContent).toContain(item.kind); expect(root.textContent).toContain('Recurring charge detected.'); expect(root.textContent).not.toContain('Monthly plan $10.00');
   submit(root); expect(root.textContent).toContain('Invalid subscription'); expect(set).not.toHaveBeenCalled();
   click(root, 'cancel'); expect(data.subscriptions).toEqual([]); expect(document.activeElement).toBe(control);
   control.click(); fill(root); submit(root);

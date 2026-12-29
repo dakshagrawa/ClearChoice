@@ -522,6 +522,46 @@ it.each([101, 500])('pages all %i retained records with stable identities and gl
     .toMatchObject({ findings: [], total: count });
 });
 
+it('normalizes legacy non-structured and sensitive stored excerpts on CLEARCHOICE_REVIEW_LIST (#533)', async () => {
+  const instant = new Date().toISOString();
+  state.version = 1;
+  state.subscriptions = [];
+  state.retentionPolicy = 'never';
+  const legacyText = 'Your order for Jane Doe (code K9X4M / purple-tiger-42 / AB12) renews at $19.99 per month.';
+  const sensitiveText = 'Add protection $5. Password: violet-token.';
+  const structuredText = 'Recurring charge detected ($19.99 per month).';
+  state.reviewHistory = [
+    {
+      id: `f_${'1'.repeat(64)}`, origin: 'https://merchant.test',
+      kind: 'recurring-charge', reason: 'renewal-language', screenedExcerpt: legacyText,
+      opaqueFingerprint: createHash('sha256').update(`recurring-charge\0renewal-language\0${legacyText}`).digest('hex'),
+      ordinal: 1, firstSeen: instant, latestSeen: instant, status: 'needs-review',
+    },
+    {
+      id: `f_${'2'.repeat(64)}`, origin: 'https://merchant.test',
+      kind: 'preselected-addon', reason: 'checked-paid-control', screenedExcerpt: sensitiveText,
+      opaqueFingerprint: createHash('sha256').update(`preselected-addon\0checked-paid-control\0${sensitiveText}`).digest('hex'),
+      ordinal: 1, firstSeen: instant, latestSeen: instant, status: 'needs-review',
+    },
+    {
+      id: `f_${'3'.repeat(64)}`, origin: 'https://merchant.test',
+      kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: structuredText,
+      opaqueFingerprint: createHash('sha256').update(`recurring-charge\0price-cadence\0${structuredText}`).digest('hex'),
+      ordinal: 1, firstSeen: instant, latestSeen: instant, status: 'needs-review',
+    },
+  ];
+  await boot();
+  const response = await dispatch({ type: 'CLEARCHOICE_REVIEW_LIST', version: 1, offset: 0, limit: 10 }, popup) as {
+    findings: Array<{ id: string; screenedExcerpt: string }>;
+  };
+  expect(response.findings).toEqual([
+    expect.objectContaining({ id: `f_${'1'.repeat(64)}`, screenedExcerpt: 'Automatic renewal language detected.' }),
+    expect.objectContaining({ id: `f_${'2'.repeat(64)}`, screenedExcerpt: 'Preselected paid option detected.' }),
+    expect.objectContaining({ id: `f_${'3'.repeat(64)}`, screenedExcerpt: 'Recurring charge detected ($19.99 per month).' }),
+  ]);
+  expect(JSON.stringify(response)).not.toMatch(/Jane|Doe|K9X4M|purple-tiger-42|AB12|violet-token/i);
+});
+
 it('limits history reads and mutations to exact popup sender and request shapes', async () => {
   seedHistory(1);
   await boot();
@@ -611,13 +651,13 @@ const screenedAutoRequest = (generation = 1) => ({
   type: 'CLEARCHOICE_AUTO_SUBMIT', version: 1, generation,
   batch: { type: 'CLEARCHOICE_FINDINGS_BATCH', version: 2, requestId: 'auto-1',
     findings: [{ version: 2, requestId: 'auto-1', kind: 'recurring-charge',
-      reason: 'price-cadence', screenedExcerpt: 'Monthly plan $10.00' }] },
+      reason: 'price-cadence', screenedExcerpt: 'Recurring charge detected ($10.00 per month).' }] },
 });
 const liveAutoRequest = (generation = 1) => ({
   type: 'CLEARCHOICE_AUTO_SUBMIT', version: 2, generation,
   batch: { type: 'CLEARCHOICE_FINDINGS_BATCH', version: 3, requestId: 'auto-1', findings: [
-    { version: 3, requestId: 'auto-1', kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Monthly plan $10/mo' },
-    { version: 3, requestId: 'auto-1', kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Monthly plan $10.00' },
+    { version: 3, requestId: 'auto-1', kind: 'disclosed-fee', reason: 'stated-additional-fee', screenedExcerpt: 'Additional fee disclosed ($5).' },
+    { version: 3, requestId: 'auto-1', kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Recurring charge detected ($10.00 per month).' },
   ] },
 });
 const pageOnlyAutoRequest = (generation = 1) => {
@@ -896,7 +936,10 @@ it.each([autoRequest, screenedAutoRequest])('challenges the exact automatic top 
   await enabledAuto();
   expect(await dispatch(makeRequest(), content)).toEqual({ ok: true, findingCount: 1 });
   expect(sendMessage).toHaveBeenCalledWith(42, expect.objectContaining({ type: 'CLEARCHOICE_FINDINGS_CHALLENGE', version: 1, requestId: 'auto-1' }), { documentId: 'doc-A' });
-  expect(state.reviewHistory).toEqual([expect.objectContaining({ origin: 'https://merchant.test', screenedExcerpt: 'Monthly plan $10.00' })]);
+  expect(state.reviewHistory).toEqual([expect.objectContaining({
+    origin: 'https://merchant.test',
+    screenedExcerpt: makeRequest === autoRequest ? 'Monthly plan $10.00' : 'Recurring charge detected ($10.00 per month).',
+  })]);
   expect(await dispatch(makeRequest(), content)).toEqual({ ok: true, findingCount: 1 });
   expect(state.reviewHistory).toHaveLength(1);
   expect(JSON.stringify(sendMessage.mock.calls)).not.toContain('/checkout');
@@ -2136,7 +2179,7 @@ afterEach(() => {
   document.querySelectorAll('[data-clearchoice-panel]').forEach(panel => panel.remove());
 });
 
-it('transient protocol tracer: manual slash cadence is acknowledged page-only end to end', async () => {
+it('transient protocol tracer: manual slash cadence emits slash-free structured summary with zero raw text stored', async () => {
   await boot();
   document.body.innerHTML = '<main><aside>Order summary — Subtotal: $24</aside><section>Membership renews automatically for $12/mo until cancelled.</section><button>Place order</button></main>';
   const runtime = chrome.runtime as typeof chrome.runtime & { sendMessage: (message: unknown) => Promise<unknown> };
@@ -2148,28 +2191,25 @@ it('transient protocol tracer: manual slash cadence is acknowledged page-only en
     if (!handled) resolve(undefined);
   }));
   const response = await dispatch({ type: 'CLEARCHOICE_ANALYZE', version: 2 }, popup);
-  expect(response).toEqual({ ok: true, version: 2, status: 'supported', findingCount: 1, savedCount: 0, pageOnlyCount: 1 });
+  expect(response).toEqual({ ok: true, version: 2, status: 'supported', findingCount: 1, savedCount: 1, pageOnlyCount: 0 });
   const panel = document.querySelector<HTMLElement>('[data-clearchoice-panel]');
-  expect(panel?.shadowRoot?.textContent).toContain('$12/mo');
-  expect(panel?.shadowRoot?.textContent).toMatch(/not saved/i);
+  expect(panel?.shadowRoot?.querySelector('.cc-cue')?.textContent).toBe('$12/mo');
   const row = panel!.shadowRoot!.querySelector('article')!;
   const disclosure = row.querySelector<HTMLButtonElement>('[data-finding-disclosure]')!;
-  expect(panel!.shadowRoot!.querySelector('.clearchoice-count')?.textContent).toMatch(/page-only/i);
   expect(disclosure.getAttribute('aria-expanded')).toBe('false');
   expect(row.querySelector<HTMLButtonElement>('[data-show-on-page]')!.disabled).toBe(false);
   disclosure.click();
   expect(disclosure.getAttribute('aria-expanded')).toBe('true');
-  const label = row.querySelector('.cc-page-only-tag')!;
-  expect(label.textContent).toMatch(/not saved/i);
-  expect(label.closest('[hidden]')).toBeNull();
-  expect(row.querySelector('.evidence')?.textContent).toContain('$12/mo');
+  expect(row.querySelector('.evidence')?.textContent).toBe('Recurring charge detected ($12 per month).');
+  expect(JSON.stringify(state)).toContain('Recurring charge detected ($12 per month).');
   expect(JSON.stringify(state)).not.toContain('$12/mo');
+  expect(JSON.stringify(state)).not.toContain('Membership renews');
   window.dispatchEvent(new Event('pagehide'));
 });
 
 it.each([
   { name: 'legacy', text: 'Membership renews automatically every month for $12.', accepted: 1, saved: 1, pageOnly: 0 },
-  { name: 'mixed', text: 'Membership renews automatically for $12/mo until cancelled.</section><section>Delivery subscription renews automatically every month for $4.', accepted: 2, saved: 1, pageOnly: 1 },
+  { name: 'mixed', text: 'Membership renews automatically for $12/mo until cancelled.</section><section>Delivery subscription renews automatically every month for $4.', accepted: 2, saved: 2, pageOnly: 0 },
   { name: 'selected-raw-separator', text: '<label><input type="checkbox" checked>Membership $12/mo\u2028details</label>', accepted: 0, saved: 0, pageOnly: 0 },
   { name: 'raw-line-separator', text: 'Membership renews automatically for $12/mo until cancelled.\u2028Additional information.', accepted: 0, saved: 0, pageOnly: 0 },
   { name: 'raw-paragraph-separator', text: 'Membership renews automatically for $12/mo until cancelled.\u2029Additional information.', accepted: 0, saved: 0, pageOnly: 0 },
@@ -2206,9 +2246,10 @@ it.each([
 
 it.each(['forged', 'focus-lost', 'revoke', 'wrong-nonce', 'extra-field', 'receipt-count', 'receipt-index', 'receipt-extra', 'mixed-store-failure'])('manual v2 fails closed without storage/render: %s', async mode => {
   await boot();
-  document.body.innerHTML = '<main><aside>Order summary — Subtotal: $24</aside><section>Membership renews automatically for $12/mo until cancelled.</section><button>Place order</button></main>';
+  const { renderedFixture, categoryDom } = await import('../../qa/category-source-integration/dom-fixture');
+  renderedFixture(); categoryDom('A service fee applies to this order.');
   const runtime = chrome.runtime as typeof chrome.runtime & { sendMessage: (message: unknown) => Promise<unknown> };
-  if (mode === 'mixed-store-failure') document.querySelector('main')!.insertAdjacentHTML('beforeend', '<section>Delivery subscription renews automatically every month for $4.</section>');
+  if (mode === 'mixed-store-failure') document.querySelector('form')!.insertAdjacentHTML('beforeend', '<section>Delivery subscription renews automatically every month for $4.</section>');
   runtime.sendMessage = async (message: unknown) => {
     const submission = message as { type: string; nonce?: string };
     if (submission.type === 'CLEARCHOICE_SUBMIT') {
@@ -2243,14 +2284,15 @@ it.each(['forged', 'focus-lost', 'revoke', 'wrong-nonce', 'extra-field', 'receip
 
 it.each(['before-submit', 'after-receipt', 'pagehide', 'popstate'])('registered manual lifetime refuses stale work: %s', async mode => {
   await boot();
-  document.body.innerHTML = '<main><aside>Order summary — Subtotal: $24</aside><section>Membership renews automatically for $12/mo until cancelled.</section><button>Place order</button></main>';
+  const { renderedFixture, categoryDom } = await import('../../qa/category-source-integration/dom-fixture');
+  renderedFixture(); categoryDom('A service fee applies to this order.');
   const runtime = chrome.runtime as typeof chrome.runtime & { sendMessage: (message: unknown) => Promise<unknown> };
   runtime.sendMessage = async (message: unknown) => {
     if ((message as { type: string }).type === 'CLEARCHOICE_SUBMIT') {
-      if (mode === 'before-submit') document.querySelector('section')!.textContent = 'No subscription is offered.';
+      if (mode === 'before-submit') document.querySelectorAll('p')[1]!.textContent = 'No subscription is offered.';
       if (mode === 'pagehide' || mode === 'popstate') window.dispatchEvent(new Event(mode));
       const result = await dispatch(message, content);
-      if (mode === 'after-receipt') document.querySelector('section')!.textContent = 'No subscription is offered.';
+      if (mode === 'after-receipt') document.querySelectorAll('p')[1]!.textContent = 'No subscription is offered.';
       return result;
     }
     return dispatch(message, content);
@@ -2342,7 +2384,8 @@ it.each([false, true])('manual pending worker storage read rejects changed sourc
 
 it.each(['owned', 'forged'])('manual challenge distinguishes %s panel mutation by private identity', async mode => {
   await boot();
-  document.body.innerHTML = '<main><aside>Order summary — Subtotal: $24</aside><section>Membership renews automatically for $12/mo until cancelled.</section><button>Place order</button></main>';
+  const { renderedFixture, categoryDom } = await import('../../qa/category-source-integration/dom-fixture');
+  renderedFixture(); categoryDom('A service fee applies to this order.');
   const runtime = chrome.runtime as typeof chrome.runtime & { sendMessage: (message: unknown) => Promise<unknown> };
   runtime.sendMessage = async (message: unknown) => dispatch(message, content);
   await import('../content/index');
@@ -2364,9 +2407,9 @@ it.each(['owned', 'forged'])('manual challenge distinguishes %s panel mutation b
 });
 
 it.each([
-  { text: 'Membership renews automatically for $12/mo until cancelled.', accepted: 1, saved: 0, indices: [0] },
+  { text: 'Membership renews automatically for $12/mo until cancelled.', accepted: 1, saved: 1, indices: [] },
   { text: 'Membership renews automatically every month for $12.', accepted: 1, saved: 1, indices: [] },
-  { text: 'Membership renews automatically for $12/mo until cancelled.</section><section>Delivery subscription renews automatically every month for $4.', accepted: 2, saved: 1, indices: [0] },
+  { text: 'Membership renews automatically for $12/mo until cancelled.</section><section>Delivery subscription renews automatically every month for $4.', accepted: 2, saved: 2, indices: [] },
 ])('registered automatic live producer projects and renders $accepted/$saved', async ({ text, accepted, saved, indices }) => {
   await enabledAuto();
   document.body.innerHTML = `<main><aside>Order summary — Subtotal: $24</aside><section>${text}</section><button>Place order</button></main>`;
@@ -2392,7 +2435,8 @@ it.each([
   expect(readback.state.reviewHistory).toHaveLength(saved);
   expect(readback.receipts).toHaveLength(saved ? 1 : 0);
   if (saved) {
-    expect(readback.receipts[0]).toEqual({ requestId: (receipts[0] as { requestId: string }).requestId, digest: expect.any(String), outcome: { ids: [expect.any(String)] } });
+    expect(readback.receipts[0]).toEqual({ requestId: (receipts[0] as { requestId: string }).requestId, digest: expect.any(String), outcome: { ids: expect.any(Array) } });
+    expect(readback.receipts[0].outcome.ids).toHaveLength(saved);
     const { isFindingRecord } = await import('../shared/models');
     expect(readback.state.reviewHistory.every(isFindingRecord)).toBe(true);
   }
@@ -2419,7 +2463,8 @@ it.each([
 
 it('manual page-only dismissal and restore remain document-local', async () => {
   await boot();
-  document.body.innerHTML = '<main><aside>Order summary — Subtotal: $24</aside><section>Membership renews automatically for $12/mo until cancelled.</section><button>Place order</button></main>';
+  const { renderedFixture, categoryDom } = await import('../../qa/category-source-integration/dom-fixture');
+  renderedFixture(); categoryDom('A service fee applies to this order.');
   const runtime = chrome.runtime as typeof chrome.runtime & { sendMessage: (message: unknown) => Promise<unknown> };
   runtime.sendMessage = async (message: unknown) => dispatch(message, content);
   await import('../content/index');
@@ -2433,7 +2478,7 @@ it('manual page-only dismissal and restore remain document-local', async () => {
   expect(await dispatch({ type: 'CLEARCHOICE_RESTORE' }, popup)).toEqual({ ok: true });
   expect(state).toEqual(before); expect(sessionState).toEqual(beforeSession);
   expect(await dispatch({ type: 'CLEARCHOICE_ANALYZE', version: 2 }, popup)).toMatchObject({ ok: true, findingCount: 1, savedCount: 0 });
-  expect(document.querySelector<HTMLElement>('[data-clearchoice-panel]')?.shadowRoot?.textContent).toContain('$12/mo');
+  expect(document.querySelector<HTMLElement>('[data-clearchoice-panel]')?.shadowRoot?.textContent).toContain('Additional fee disclosed.');
   expect(state).toEqual(before); expect(sessionState).toEqual(beforeSession);
   window.dispatchEvent(new Event('pagehide'));
 });
@@ -2442,8 +2487,8 @@ it('automatic live rejects forged senders and a mixed storage failure', async ()
   await enabledAuto();
   const requestId = 'live-mixed';
   const request = { type: 'CLEARCHOICE_AUTO_SUBMIT', version: 2, generation: 1, batch: { type: 'CLEARCHOICE_FINDINGS_BATCH', version: 3, requestId, findings: [
-    { version: 3, requestId, kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Membership renews for $12/mo.' },
-    { version: 3, requestId, kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Membership renews every month for $4.' },
+    { version: 3, requestId, kind: 'disclosed-fee', reason: 'stated-additional-fee', screenedExcerpt: 'Additional fee disclosed ($5).' },
+    { version: 3, requestId, kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Recurring charge detected ($4 per month).' },
   ] } };
   for (const sender of [{ ...content, frameId: 1 }, { ...content, id: 'forged' }, { ...content, documentId: 'old-doc' }]) {
     if (sender.documentId === 'old-doc') sendMessage.mockResolvedValueOnce({ ok: false });

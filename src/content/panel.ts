@@ -3,6 +3,8 @@ import type { ViewResult } from './observations';
 import { isOwnedSourceMutation } from './source-actions';
 import { CLEARCHOICE_MARK_SVG, extractSummaryCue } from '../shared/brand';
 import { registerOwnedPanel } from '../core/owned-panel';
+import { hasSensitiveSourceEvidence } from '../core/sensitive';
+import { buildStructuredSummary, isStructuredSummary } from '../core/structured-summary';
 import panelCss from './panel.css?inline';
 
 const panelCleanup = new WeakMap<HTMLElement, () => void>();
@@ -178,7 +180,14 @@ export function renderPanel(
 
   for (const [index, finding] of result.findings.entries()) {
     const isPageOnly = pageOnlyIndices.includes(index);
-    const cue = extractSummaryCue(finding.kind, finding.evidence);
+    const summary = isStructuredSummary(finding.evidence) && !hasSensitiveSourceEvidence(finding.evidence)
+      ? finding.evidence
+      : buildStructuredSummary(
+          finding.kind,
+          finding.reason,
+          hasSensitiveSourceEvidence(finding.evidence) ? '' : finding.evidence,
+        );
+    const cue = extractSummaryCue(finding.kind, summary);
 
     const findingElement = document.createElement('article');
     const disclosure = document.createElement('button');
@@ -204,7 +213,7 @@ export function renderPanel(
     }
     const preview = document.createElement('span');
     preview.className = 'disclosure-preview';
-    preview.textContent = finding.evidence;
+    preview.textContent = summary;
     textWrap.append(headRow, preview);
     disclosure.append(textWrap);
 
@@ -223,7 +232,7 @@ export function renderPanel(
 
     const evidence = document.createElement('p');
     evidence.className = 'evidence';
-    evidence.textContent = finding.evidence;
+    evidence.textContent = summary;
 
     const explanation = document.createElement('p');
     explanation.textContent = finding.explanation;

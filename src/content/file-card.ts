@@ -2,6 +2,8 @@ import { liveTitles, liveReasons } from './observations';
 import type { FileFinding } from '../shared/messages';
 import { CLEARCHOICE_MARK_SVG, extractSummaryCue } from '../shared/brand';
 import { registerOwnedPanel } from '../core/owned-panel';
+import { hasSensitiveSourceEvidence } from '../core/sensitive';
+import { buildStructuredSummary, isStructuredSummary } from '../core/structured-summary';
 import panelCss from './panel.css?inline';
 
 let owned: HTMLElement | undefined;
@@ -106,7 +108,14 @@ export function renderFileCard(
 
   findings.forEach((finding, index) => {
     const item = document.createElement('article');
-    const cue = extractSummaryCue(finding.kind, finding.screenedExcerpt);
+    const summary = isStructuredSummary(finding.screenedExcerpt) && !hasSensitiveSourceEvidence(finding.screenedExcerpt)
+      ? finding.screenedExcerpt
+      : buildStructuredSummary(
+          finding.kind,
+          finding.reason,
+          hasSensitiveSourceEvidence(finding.screenedExcerpt) ? '' : finding.screenedExcerpt,
+        );
+    const cue = extractSummaryCue(finding.kind, summary);
     const labelText = liveTitles[finding.kind];
 
     const disclosure = document.createElement('button');
@@ -132,13 +141,13 @@ export function renderFileCard(
     }
     const preview = document.createElement('span');
     preview.className = 'disclosure-preview';
-    preview.textContent = finding.screenedExcerpt;
+    preview.textContent = summary;
     textWrap.append(headRow, preview);
     disclosure.append(textWrap);
 
     const excerpt = document.createElement('p');
     excerpt.className = 'evidence';
-    excerpt.textContent = finding.screenedExcerpt;
+    excerpt.textContent = summary;
     const reason = document.createElement('p');
     reason.className = 'reason';
     reason.textContent = liveReasons[finding.reason];

@@ -29,7 +29,7 @@ function port(sender: object = { id: 'extension', url: 'chrome-extension://exten
 async function prepare(p: ReturnType<typeof port>) { p.onMessage.fire({ type: 'FILE_PREPARE', version: 1 }); await vi.waitFor(() => expect(p.postMessage).toHaveBeenCalled()); return p.postMessage.mock.calls.at(-1)![0].intentId; }
 afterEach(async () => { window.dispatchEvent(new Event('pagehide')); document.body.replaceChildren(); vi.useRealTimers(); await new Promise(resolve=>setTimeout(resolve,0)); vi.restoreAllMocks(); delete (window as Window & {__clearchoiceContentListenerInstalled__?:true}).__clearchoiceContentListenerInstalled__; for (const p of openPorts.splice(0)) p.onDisconnect.fire(); vi.useRealTimers(); send.mockImplementation(originalSend); tabGet.mockResolvedValue({ id: 42, windowId: 1, url: 'file:///owned/synthetic.html' }); vi.resetModules(); vi.unstubAllGlobals(); vi.clearAllMocks(); for (const e of [connect, messages, updated, activated, removed, permissionRemoved]) e.listeners.length = 0; for (const k of Object.keys(state)) delete state[k]; for (const k of Object.keys(session)) delete session[k]; findings = []; allowed.mockResolvedValue(true); execute.mockResolvedValue([{ frameId: 0, documentId: 'doc-A', result: true }]); query.mockResolvedValue([{ id: 42, windowId: 1 }]); });
 it.each([0, 1])('real registered Port accepts %i screened findings without file persistence', async count => {
- await boot(); const before = structuredClone(state); findings = count ? [{ kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: '$12 per month' }] : [];
+ await boot(); const before = structuredClone(state); findings = count ? [{ kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Recurring charge detected ($12 per month).' }] : [];
  const p = port(); const intentId = await prepare(p); expect(intentId).toMatch(/^[a-f0-9]{32}$/); expect(send).not.toHaveBeenCalled();
  p.onMessage.fire({ type: 'FILE_APPROVE', version: 1, intentId });
  await vi.waitFor(() => expect(p.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'FILE_RESULT', findingCount: count })));
@@ -102,7 +102,8 @@ it.each([0, 1])('integrates real worker Port, content listener and popup renderi
  const { mountFileAnalysis } = await import('../popup/file-session'); const ui = mountFileAnalysis(root, () => true); ui.setTarget(true); ui.analyze();
  await vi.waitFor(() => expect(root.textContent).toContain(count ? '1 possible signal' : 'No matching signals'));
  const host = Array.from(document.querySelectorAll('div')).find(element => element.shadowRoot?.textContent?.includes('ClearChoice findings') || element.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
- expect(host.shadowRoot?.textContent?.includes('Membership renews automatically')).toBe(count === 1);
+ expect(host.shadowRoot?.textContent?.includes('Recurring charge detected ($12 per month).')).toBe(count === 1);
+ expect(host.shadowRoot?.textContent?.includes('Membership renews automatically')).toBe(false);
  expect(state).toEqual(before); expect(set).not.toHaveBeenCalled(); expect(chrome.storage.session.set).not.toHaveBeenCalled(); expect(chrome.action.setBadgeText).not.toHaveBeenCalled();
  expect(await chrome.storage.local.get(null)).toEqual(before); expect(await chrome.storage.session.get(null)).toEqual({}); expect(JSON.stringify(await chrome.storage.local.get(null))).not.toMatch(/file:|synthetic|Membership|\$12\/mo/);
  client.disconnect(); expect(host.isConnected).toBe(true);
@@ -398,7 +399,8 @@ it.each([0, 1])('v2 integrates real worker Port, content listener and popup with
  const { mountFileAnalysis } = await import('../popup/file-session'); const ui = mountFileAnalysis(root, () => true); ui.setTarget(true); ui.analyze();
  await vi.waitFor(() => expect(root.textContent).toContain(count ? '1 possible signal' : 'No matching signals'));
  const host = Array.from(document.querySelectorAll('div')).find(element => element.shadowRoot?.textContent?.includes('ClearChoice findings') || element.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!;
- expect(host.shadowRoot?.textContent?.includes('Membership renews automatically')).toBe(count === 1);
+ expect(host.shadowRoot?.textContent?.includes('Recurring charge detected ($12 per month).')).toBe(count === 1);
+ expect(host.shadowRoot?.textContent?.includes('Membership renews automatically')).toBe(false);
  expect(state).toEqual(before); expect(set).not.toHaveBeenCalled(); expect(chrome.storage.session.set).not.toHaveBeenCalled(); expect(chrome.action.setBadgeText).not.toHaveBeenCalled();
  expect(await chrome.storage.local.get(null)).toEqual(before); expect(await chrome.storage.session.get(null)).toEqual({}); expect(JSON.stringify(await chrome.storage.local.get(null))).not.toMatch(/file:|synthetic|Membership|\$12\/mo/);
  client.disconnect(); expect(host.isConnected).toBe(true);
@@ -505,7 +507,7 @@ it('v2 real producer accepts mixed legacy and slash findings without storage or 
  const root = document.createElement('div'); document.body.append(root); const { mountFileAnalysis } = await import('../popup/file-session'); const ui = mountFileAnalysis(root, () => true); ui.setTarget(true); ui.analyze();
  await vi.waitFor(() => expect(root.textContent).toContain('2 possible signals'));
  const result = p.postMessage.mock.calls.map(([value]) => value).find(value => value.type === 'FILE_RESULT');
- expect(result).toMatchObject({ version: 2, findingCount: 2 }); expect(result.findings.map((f: { screenedExcerpt: string }) => f.screenedExcerpt)).toEqual([expect.stringContaining('$12/mo'), expect.stringContaining('$19 per month')]);
+ expect(result).toMatchObject({ version: 2, findingCount: 2 }); expect(result.findings.map((f: { screenedExcerpt: string }) => f.screenedExcerpt)).toEqual(['Recurring charge detected ($12 per month).', 'Recurring charge detected ($19 per month).']);
  expect(document.querySelector('main')!.outerHTML).toBe(new DOMParser().parseFromString(beforeDOM, 'text/html').querySelector('main')!.outerHTML);
  expect(await chrome.storage.local.get(null)).toEqual(before); expect(await chrome.storage.session.get(null)).toEqual(beforeSession); expect(set).not.toHaveBeenCalled(); expect(chrome.storage.session.set).not.toHaveBeenCalled();
  const host = Array.from(document.querySelectorAll('div')).find(el => el.shadowRoot?.querySelector('[aria-label="ClearChoice findings"]'))!; expect(host.isConnected).toBe(true); client.disconnect(); expect(host.isConnected).toBe(true);

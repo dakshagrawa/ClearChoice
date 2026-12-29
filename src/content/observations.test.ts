@@ -16,7 +16,7 @@ it('integrated async source mutation abstains and field getters remain untouched
  const getter=vi.spyOn(input,'value','get').mockImplementation(()=>{throw new Error('field read');});const pending=observeCheckout(document.documentElement);document.querySelectorAll('p')[1].textContent='Changed';expect(await pending).toEqual([]);expect(getter).not.toHaveBeenCalled();
 });
 it('new pairs remain page-only and malformed/sparse/old peers fail exact validation',()=>{
- const item={version:3 as const,requestId:'new-category',kind:'disclosed-fee' as const,reason:'stated-additional-fee' as const,screenedExcerpt:'A service fee applies to this order.'};
+ const item={version:3 as const,requestId:'new-category',kind:'disclosed-fee' as const,reason:'stated-additional-fee' as const,screenedExcerpt:'Additional fee disclosed.'};
  const batch={type:'CLEARCHOICE_FINDINGS_BATCH' as const,version:3 as const,requestId:item.requestId,findings:[item]};
  expect(isLiveBatch(batch)).toBe(true);expect(partitionLiveBatch(batch)).toEqual({retained:[],pageOnlyIndices:[0]});expect(isFindingsBatchRequest(batch)).toBe(false);
  expect(isLiveCandidate({...item,reason:'renewal-language'})).toBe(false);expect(isLiveBatch({...batch,findings:Array(1)})).toBe(false);

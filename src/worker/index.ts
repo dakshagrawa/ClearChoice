@@ -1,4 +1,5 @@
 import { hasSensitiveEvidence } from '../core/sensitive';
+import { buildStructuredSummary, isStructuredSummary } from '../core/structured-summary';
 import { isFilePortRequestV2, isFileExtractionV2 } from '../shared/messages';
 import { isLiveBatch, partitionLiveBatch } from '../shared/live-findings';
 import { isLiveAnalyzeResponse } from '../shared/messages';
@@ -569,7 +570,10 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
       const offset = request.offset as number;
       const findings = history.slice(offset, offset + (request.limit as number)).map((item) => ({
         id: item.id, origin: item.origin, kind: item.kind, reason: item.reason,
-        screenedExcerpt: hasSensitiveEvidence(item.screenedExcerpt) ? 'Excerpt hidden for privacy.' : item.screenedExcerpt, firstSeen: item.firstSeen,
+        screenedExcerpt: isStructuredSummary(item.screenedExcerpt) && !hasSensitiveEvidence(item.screenedExcerpt)
+          ? item.screenedExcerpt
+          : buildStructuredSummary(item.kind, item.reason, ''),
+        firstSeen: item.firstSeen,
         latestSeen: item.latestSeen, status: item.status,
       }));
       return { type: CLEARCHOICE_REVIEW_LIST, version: 1, offset, total: history.length,

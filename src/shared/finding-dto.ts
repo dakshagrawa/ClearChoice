@@ -1,5 +1,6 @@
 import { normalizeVisibleText } from '../core/normalize';
-import { hasSensitiveDisplayData, hasSensitiveEvidence } from '../core/sensitive';
+import { hasSensitiveDisplayData, hasSensitiveEvidence, hasSensitiveSourceEvidence } from '../core/sensitive';
+import { buildStructuredSummary, isStructuredSummary } from '../core/structured-summary';
 import type { Finding, FindingKind, FindingReason } from '../core/types';
 
 export const FINDING_WIRE_VERSION = 1 as const;
@@ -79,15 +80,24 @@ export function isScreenedCandidate(value: unknown): value is ScreenedCandidate 
   return Object.keys(dto).length === keys.length && keys.every((key) => Object.hasOwn(dto, key))
     && dto.version === SCREENED_CANDIDATE_VERSION
     && isFindingDto({ ...dto, version: FINDING_WIRE_VERSION, opaqueFingerprint: '0'.repeat(64), ordinal: 1 })
-    && typeof dto.screenedExcerpt === 'string' && !hasSensitiveEvidence(dto.screenedExcerpt);
+    && typeof dto.screenedExcerpt === 'string' && !hasSensitiveEvidence(dto.screenedExcerpt)
+    && isStructuredSummary(dto.screenedExcerpt);
 }
 
-/** Screen full source and truncated excerpt for current evidence admission. */
+/** Screen full source and truncated excerpt first, then emit only a fixed structured summary. */
 export function toScreenedCandidate(raw: Finding, requestId: string): ScreenedCandidate | null {
+  if (typeof raw.evidence !== 'string' || hasSensitiveSourceEvidence(raw.evidence)) return null;
   const dto = toFindingDto(raw, requestId, 1, '0'.repeat(64));
   if (!dto) return null;
-  const candidate = { version: SCREENED_CANDIDATE_VERSION, requestId: dto.requestId,
-    kind: dto.kind, reason: dto.reason, screenedExcerpt: dto.screenedExcerpt };
+  const normalized = normalizeVisibleText(raw.evidence);
+  if (hasSensitiveSourceEvidence(normalized)) return null;
+  const candidate: ScreenedCandidate = {
+    version: SCREENED_CANDIDATE_VERSION,
+    requestId: dto.requestId,
+    kind: dto.kind,
+    reason: dto.reason,
+    screenedExcerpt: buildStructuredSummary(dto.kind, dto.reason, normalized),
+  };
   return isScreenedCandidate(candidate) ? candidate : null;
 }
 

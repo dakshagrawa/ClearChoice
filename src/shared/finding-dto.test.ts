@@ -15,7 +15,7 @@ const fingerprint = 'a'.repeat(64);
 it('v2 rejects identity, unknown keys, invalid versions/pairs/IDs and unsafe excerpts independently', () => {
   const valid = toScreenedCandidate(rawFinding, 'req-1')!;
   expect(valid).toEqual({ version: 2, requestId: 'req-1', kind: 'recurring-charge',
-    reason: 'price-cadence', screenedExcerpt: '$10 per month' });
+    reason: 'price-cadence', screenedExcerpt: 'Recurring charge detected ($10 per month).' });
   expect(isScreenedCandidate(valid)).toBe(true);
   for (const change of [{ ordinal: 1 }, { opaqueFingerprint: fingerprint }, { evidence: 'raw' },
     { selector: '#private' }, { url: '/checkout' }, { version: 1 }, { version: 3 },
@@ -23,11 +23,30 @@ it('v2 rejects identity, unknown keys, invalid versions/pairs/IDs and unsafe exc
     expect(isScreenedCandidate({ ...valid, ...change })).toBe(false);
   }
   for (const text of ['', 'A'.repeat(161), '  $10 per month', 'A\nB', 'A  B',
+    '$10 per month', 'Your order for Jane Doe (code K9X4M) renews at $10 per month',
     'card •••• 1234', 'jane@example.com', 'Account number 12345678', 'CVV 123',
     'https://example.test/path', 'example.com', 'ftp://localhost', '例子.中国',
     '/checkout', '?token=private', '/12345', '/%31', '/续费', 'renewal\u202e monthly']) {
     expect(isScreenedCandidate({ ...valid, screenedExcerpt: text })).toBe(false);
   }
+});
+
+it('v2 emits structured summaries without unlabeled tokens while keeping raw source screening', () => {
+  const unlabeled = toScreenedCandidate({
+    ...rawFinding,
+    reason: 'renewal-language',
+    evidence: 'Your order for Jane Doe (code K9X4M / purple-tiger-42 / AB12) renews at $19.99 per month.',
+  }, 'req-1');
+  expect(unlabeled?.screenedExcerpt).toBe('Automatic renewal language detected ($19.99 per month).');
+  expect(unlabeled?.screenedExcerpt).not.toMatch(/Jane|Doe|K9X4M|purple-tiger-42|AB12/i);
+  expect(toScreenedCandidate({
+    ...rawFinding,
+    evidence: 'Subscription renews for $24.00 every month. CUST-918273',
+  }, 'req-1')).toBeNull();
+  expect(toScreenedCandidate({
+    ...rawFinding,
+    evidence: 'License code: QzxA7ff3 renews with this plan at $18 per month',
+  }, 'req-1')).toBeNull();
 });
 
 it('v2 keeps full-source and truncation-boundary privacy screening', () => {
