@@ -1,3 +1,4 @@
+import { BETA_TELEMETRY_STORAGE_KEY, isBetaTelemetryConsent } from '../shared/beta-telemetry';
 import { createDefaultConsentPolicy, isConsentPolicy, isLegacyGrantState } from '../shared/consent-policy';
 import { DEFAULT_RETENTION_POLICY } from '../shared/models';
 import { decodeLocalState } from '../shared/storage';
@@ -18,8 +19,14 @@ function stable(value: unknown): string {
     .map(key => JSON.stringify(key) + ':' + stable(record[key])).join(',') + '}';
 }
 
-function decodeSnapshot(data: Record<string, unknown>) {
-  if (Object.keys(data).some(key => !storageKeys.has(key))) throw new Error('Unknown ClearChoice storage key.');
+function decodeSnapshot(data: Record<string, unknown>, { allowBetaTelemetry = false } = {}) {
+  const unknownKey = Object.keys(data).some(key =>
+    !storageKeys.has(key) && !(allowBetaTelemetry && key === BETA_TELEMETRY_STORAGE_KEY));
+  if (unknownKey) throw new Error('Unknown ClearChoice storage key.');
+  if (allowBetaTelemetry && Object.hasOwn(data, BETA_TELEMETRY_STORAGE_KEY)
+    && !isBetaTelemetryConsent(data[BETA_TELEMETRY_STORAGE_KEY])) {
+    throw new Error('Corrupt beta telemetry consent.');
+  }
   if (Object.hasOwn(data, 'grantState') && !isConsentPolicy(data.grantState) && !isLegacyGrantState(data.grantState)) {
     throw new Error('Corrupt grant state.');
   }
@@ -46,7 +53,7 @@ export async function restore(backupJson: string): Promise<{ subscriptions: numb
 
     const storage = chrome.storage.local;
     const destination: Record<string, unknown> = await storage.get(null);
-    const existing = decodeSnapshot(destination);
+    const existing = decodeSnapshot(destination, { allowBetaTelemetry: true });
     if (existing.state.subscriptions.length || existing.state.reviewHistory.length || existing.receipts.length
       || existing.state.dismissed || existing.state.retentionPolicy !== DEFAULT_RETENTION_POLICY
       || (Object.hasOwn(destination, 'grantState') && stable(destination.grantState) !== stable(createDefaultConsentPolicy()))) {
@@ -56,7 +63,7 @@ export async function restore(backupJson: string): Promise<{ subscriptions: numb
     // Preserve destination-only bootstrap defaults. Use one write with no clear,
     // delete, or rollback sequence, then verify the whole resulting snapshot.
     const expected = { ...destination, ...data };
-    decodeSnapshot(expected);
+    decodeSnapshot(expected, { allowBetaTelemetry: true });
     await storage.set(data);
     if (stable(await storage.get(null)) !== stable(expected)) {
       throw new Error('Restore readback could not be verified. Keep the backup and check the disposable profile.');

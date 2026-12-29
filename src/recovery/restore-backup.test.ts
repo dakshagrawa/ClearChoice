@@ -2,8 +2,17 @@ import { createHash, webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { createDefaultConsentPolicy } from '../shared/consent-policy';
+import { BETA_BUILD_ID } from '../shared/beta-telemetry-config';
 import { loadGrantState, loadReviewStoreState, migrateGrantState } from '../shared/storage';
 import { restore } from './restore-backup';
+
+const validBetaTelemetry = {
+  version: 1 as const,
+  build: BETA_BUILD_ID,
+  accepted: true,
+  acceptedAt: '2026-12-29T00:00:00.000Z',
+  installId: '123e4567-e89b-42d3-a456-426614174000',
+};
 
 const origin = 'https://checkout.example.test';
 const timestamp = '2026-12-17T00:00:00.000Z';
@@ -150,4 +159,43 @@ it('does not acknowledge an unverified readback or attempt a destructive retry',
   expect(storage.clear).not.toHaveBeenCalled();
   expect(storage.remove).not.toHaveBeenCalled();
   expect(storage.data).toEqual(bootstrap);
+});
+
+it('restores a backup into a fresh beta.5 profile holding betaTelemetry and preserves betaTelemetry', async () => {
+  const destination = { ...bootstrap, betaTelemetry: validBetaTelemetry };
+  const storage = installStorage(destination);
+  expect(await restore(backup(snapshot))).toEqual({ subscriptions: 1, reviewHistory: 1, receipts: 1 });
+  expect(storage.data).toEqual({ ...snapshot, betaTelemetry: validBetaTelemetry });
+  expect(storage.set).toHaveBeenCalledExactlyOnceWith(snapshot);
+  expect(storage.clear).not.toHaveBeenCalled();
+  expect(storage.remove).not.toHaveBeenCalled();
+
+  // A second restore into the now-populated profile with betaTelemetry present must be refused.
+  await expect(restore(backup(snapshot))).rejects.toThrow('Destination already contains');
+});
+
+it('rejects a backup whose data contains betaTelemetry', async () => {
+  const destination = { ...bootstrap, betaTelemetry: validBetaTelemetry };
+  const storage = installStorage(destination);
+  await expect(restore(backup({ ...snapshot, betaTelemetry: validBetaTelemetry }))).rejects.toThrow('Unknown ClearChoice storage key');
+  expect(storage.set).not.toHaveBeenCalled();
+  expect(storage.data).toEqual(destination);
+});
+
+it.each([
+  [{ ...bootstrap, betaTelemetry: { version: 1, build: BETA_BUILD_ID, accepted: true, installId: 'bad' } }, 'Corrupt beta telemetry consent'],
+  [{ ...bootstrap, betaTelemetry: { ...validBetaTelemetry, extra: true } }, 'Corrupt beta telemetry consent'],
+  [{ ...bootstrap, subscriptions: snapshot.subscriptions, betaTelemetry: validBetaTelemetry }, 'Destination already contains'],
+  [{ ...bootstrap, reviewHistory: snapshot.reviewHistory, betaTelemetry: validBetaTelemetry }, 'Destination already contains'],
+  [{ ...bootstrap, receipts: snapshot.receipts, betaTelemetry: validBetaTelemetry }, 'Destination already contains'],
+  [{ ...bootstrap, dismissed: true, betaTelemetry: validBetaTelemetry }, 'Destination already contains'],
+  [{ ...bootstrap, retentionPolicy: 90, betaTelemetry: validBetaTelemetry }, 'Destination already contains'],
+  [{ ...bootstrap, grantState: policy, betaTelemetry: validBetaTelemetry }, 'Destination already contains'],
+])('rejects corrupt destination betaTelemetry or populated profiles holding betaTelemetry (%j)', async (destination, error) => {
+  const storage = installStorage(destination);
+  await expect(restore(backup(snapshot))).rejects.toThrow(error);
+  expect(storage.set).not.toHaveBeenCalled();
+  expect(storage.clear).not.toHaveBeenCalled();
+  expect(storage.remove).not.toHaveBeenCalled();
+  expect(storage.data).toEqual(destination);
 });
