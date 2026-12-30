@@ -113,8 +113,18 @@ export class PackagedRuntime {
     });
     const send=async(method:string,params:Record<string,unknown>={}) => {
       const id=++counter;
-      const result=new Promise<Record<string,unknown>>((r,j)=> {const timer=setTimeout(()=> {pending.delete(id);j(Error('CDP timeout '+method));},5000);pending.set(id,{resolve:v=>{clearTimeout(timer);r(v);},reject:e=>{clearTimeout(timer);j(e);}});});
-      await cdp.send('Target.sendMessageToTarget',{sessionId,message:JSON.stringify({id,method,params})});
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const result=new Promise<Record<string,unknown>>((r,j)=> {
+        timer=setTimeout(()=> {pending.delete(id);j(Error('CDP timeout '+method));},5000);
+        pending.set(id,{resolve:v=>{clearTimeout(timer);r(v);},reject:e=>{clearTimeout(timer);j(e);}});
+      });
+      try {
+        await cdp.send('Target.sendMessageToTarget',{sessionId,message:JSON.stringify({id,method,params})});
+      } catch (error) {
+        clearTimeout(timer);
+        pending.delete(id);
+        throw error;
+      }
       return result;
     };
     const evaluate=async <T=unknown>(expression:string):Promise<T> => {
