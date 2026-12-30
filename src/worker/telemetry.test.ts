@@ -74,11 +74,19 @@ it('sanitizeErrorMessage strips URLs, schemes, paths, emails, quotes, PAN, SSN, 
     [new Error('Failed to fetch https://secret.example/checkout?token=abc123'), [/https?:\/\//i, /secret\.example/i, /abc123/]],
     [new Error('Cannot read file:///Users/alice/receipt.html'), [/file:/i, /alice/i, /receipt\.html/i]],
     [new Error('Blocked file:private.html and www.merchant.test/pay'), [/file:/i, /www\./i, /merchant\.test/i]],
-    [new Error('Bad link mailto:alice@example.com or data:text/html,hi or javascript:alert(1)'), [/mailto:/i, /data:/i, /javascript:/i, /alice@example\.com/i]],
+    [new Error('Bad link mailto:alice@example.com or data:text/html,hi or javascript:alert(1)'), [/mailto:/i, /data:/i, /javascript:/i, /alice@example\.com/i, /,hi/i]],
+    [new Error('Payload data:text/html,secret rejected'), [/data:/i, /secret/i]],
+    [new Error('Fetch https://example.test/p;sid=abc failed'), [/https?:\/\//i, /example\.test/i, /sid=abc/i]],
     [new Error('Read failed at /home/alice/private/doc.html'), [/\/home\/alice/i, /doc\.html/i]],
+    [new Error('Read failed at /Users/alice/a,b.html'), [/Users/i, /alice/i, /b\.html/i]],
+    [new Error('Read failed at users/alice/doc.html'), [/users/i, /alice/i, /doc\.html/i]],
     [new Error('Read failed at C:\\Users\\alice\\doc.html'), [/Users/i, /doc\.html/i, /\\/]],
+    [new Error('Read failed at C:\\Users\\alice\\a,b;c.html'), [/Users/i, /alice/i, /b;c\.html/i, /\\/]],
     [new Error('Contact alice@example.com immediately'), [/alice@example\.com/i, /@/]],
     [new Error('Unexpected value "super secret" or \'other\' or \u201cquoted\u201d'), [/super secret/i, /other/i, /["'`\u2018\u2019\u201c\u201d]/]],
+    [new Error("Can't read 'secret_file.html'"), [/secret_file\.html/i, /'/]],
+    [new Error("It's 'bob's file'"), [/bob/i, /file/i, /'/]],
+    [new Error('Can\u2019t read \u2018secret_curly.html\u2019'), [/secret_curly\.html/i, /\u2018|\u2019/]],
     [new Error('Card 4111-1111-1111-1111 declined'), [/4111/, /1111/]],
     [new Error('Card 4111111111111111 declined'), [/4111/]],
     [new Error('SSN 123-45-6789 invalid'), [/123-45-6789/]],
@@ -99,6 +107,7 @@ it('sanitizeErrorMessage strips URLs, schemes, paths, emails, quotes, PAN, SSN, 
     expect(isSafeTelemetryPayload(basePayload({ eventType: 'worker_error', errorCode: 'handle_error', errorSummary: clean }))).toBe(true);
   }
 
+  expect(sanitizeErrorMessage('HTTP/1.1 read/write failed')).toBe('HTTP/1.1 read/write failed');
   expect(sanitizeErrorMessage(new Error('   '))).toBe('Error details withheld');
   expect(sanitizeErrorMessage(null)).toBe('Error details withheld');
   expect(sanitizeErrorMessage({ secret: 'value' })).toBe('Error details withheld');
@@ -158,6 +167,7 @@ it.each([
   { ...basePayload(), errorSummary: 'Visit www.example.com' },
   { ...basePayload(), errorSummary: 'Contact alice@example.com' },
   { ...basePayload(), errorSummary: 'Path /Users/alice/doc.html' },
+  { ...basePayload(), errorSummary: 'Path users/alice/doc.html' },
   { ...basePayload(), errorSummary: 'Path C:\\Users\\alice\\doc.html' },
   { ...basePayload(), errorSummary: 'Quoted "text"' },
   { ...basePayload(), errorSummary: 'PAN 4111-1111-1111-1111' },

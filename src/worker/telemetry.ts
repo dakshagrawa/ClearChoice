@@ -59,7 +59,7 @@ const ISO_MS_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const ERROR_CODE_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 const OS_FAMILY_RE = /^[A-Za-z0-9 _-]{1,32}$/;
 const URL_RE = /(?:[a-z][a-z0-9+.-]*:\/\/|\bfile:|\bwww\.|\bmailto:|\bdata:|\bjavascript:)/i;
-const URL_STRIP_RE = /(?:[a-z][a-z0-9+.-]*:\/\/|\bfile:|\bwww\.|\bmailto:|\bdata:|\bjavascript:)[^\s,;)]*/gi;
+const URL_STRIP_RE = /(?:[a-z][a-z0-9+.-]*:\/\/|\bfile:|\bwww\.|\bmailto:|\bdata:|\bjavascript:)[^\s)\]]*/gi;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 const EMAIL_STRIP_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const UUID_STRIP_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
@@ -68,11 +68,13 @@ const SSN_STRIP_RE = /\b\d{3}-\d{2}-\d{4}\b/g;
 const PAN_RE = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/;
 const PAN_STRIP_RE = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g;
 const WINDOWS_PATH_RE = /(?:[A-Za-z]:[\\/]|\\\\)/;
-const WINDOWS_PATH_STRIP_RE = /(?:[A-Za-z]:[\\/]|\\\\)[^\s,;)]*/g;
-const UNIX_PATH_RE = /(?:^|[\s([{:;,=])(?:\.\.?\/|\/)[^\s,;)\]]+/;
-const UNIX_PATH_STRIP_RE = /(^|[\s([{:;,=])(?:\.\.?\/|\/)[^\s,;)\]]+/g;
+const WINDOWS_PATH_STRIP_RE = /(?:[A-Za-z]:[\\/]|\\\\)[^\s)\]]*/g;
+const UNIX_PATH_RE = /(?:^|[\s([{:;,=])(?:\.\.?\/|\/)[^\s)\]]+/;
+const UNIX_PATH_STRIP_RE = /(^|[\s([{:;,=])(?:\.\.?\/|\/)[^\s)\]]+/g;
+const RELATIVE_MULTISEG_PATH_RE = /[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+){2,}/;
+const RELATIVE_MULTISEG_PATH_STRIP_RE = /[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+){2,}[^\s)\]]*/g;
 const QUOTE_RE = /["'`\u2018\u2019\u201c\u201d]/;
-const QUOTED_SEGMENT_RE = /"[^"]*"|'[^']*'|`[^`]*`|\u201c[^\u201d]*\u201d|\u2018[^\u2019]*\u2019/g;
+const QUOTED_SEGMENT_RE = /"[^"]*"|`[^`]*`|\u201c[^\u201d]*\u201d|(?<![A-Za-z0-9_])'(?:[^']|(?<=[A-Za-z0-9])'(?=[A-Za-z0-9]))*'(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])\u2018(?:[^\u2019]|(?<=[A-Za-z0-9])\u2019(?=[A-Za-z0-9]))*\u2019(?![A-Za-z0-9_])/g;
 const WITHHELD_ERROR = 'Error details withheld';
 const TELEMETRY_TIMEOUT_MS = 5000;
 const MAX_ERROR_SUMMARY_LENGTH = 120;
@@ -136,6 +138,7 @@ function isSafeErrorSummary(value: unknown): value is string {
     && !WINDOWS_PATH_RE.test(value)
     && !value.includes('\\')
     && !UNIX_PATH_RE.test(value)
+    && !RELATIVE_MULTISEG_PATH_RE.test(value)
     && !QUOTE_RE.test(value)
     && !SSN_RE.test(value)
     && !PAN_RE.test(value)
@@ -154,6 +157,7 @@ export function sanitizeErrorMessage(err: unknown): string {
   text = text.replace(EMAIL_STRIP_RE, '[redacted]');
   text = text.replace(WINDOWS_PATH_STRIP_RE, '[redacted]');
   text = text.replace(UNIX_PATH_STRIP_RE, '$1[redacted]');
+  text = text.replace(RELATIVE_MULTISEG_PATH_STRIP_RE, '[redacted]');
   text = text.replace(/\\/g, '');
   text = text.replace(UUID_STRIP_RE, '[redacted]');
   text = text
