@@ -153,6 +153,10 @@ test('candidate evidence and checklist separate current blocked gate from histor
   }
   expect(evidence).toContain('9ff1b37a3ca8f1508d9cc4eb47e20669fcf65434');
   expect(evidence).toMatch(/0\.3\.0-beta\.1.*historical/i);
+  const historicalChecklist = read('docs/beta-release-checklist.md').split('## Historical baseline, not current instructions')[1] ?? '';
+  expect(historicalChecklist).toContain('All page data stays local. There is no telemetry, accounts, or uploads, backend, sync, remote configuration, or cloud guide service.');
+  expect(historicalChecklist).not.toContain('1.1.1-beta.5');
+  expect(historicalChecklist).not.toContain('clearchoice-beta-service.daksh07.workers.dev');
   expect(read('CHANGELOG.md')).toMatch(/0\.4\.0-beta\.1.*unreleased/i);
 });
 
