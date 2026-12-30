@@ -7,7 +7,7 @@ import { readCandidateVersionMapping } from '../scripts/release-artifact.mjs';
 
 const repositoryRoot = resolve(process.cwd());
 const historicalPolicy = { packageVersion: '1.0.0-rc.3', chromeVersion: '1.0.0', optionalOrigins: ['https://*/*'] };
-const testerPolicy = { packageVersion: '1.1.1-beta.4', chromeVersion: '1.1.1', optionalOrigins: ['http://*/*', 'https://*/*'] };
+const testerPolicy = { packageVersion: '1.1.1-beta.5', chromeVersion: '1.1.1', optionalOrigins: ['http://*/*', 'https://*/*'] };
 const chromeVersionPattern = /^\d+(?:\.\d+){0,3}$/;
 const betaPermissions = ['activeTab', 'scripting', 'storage'];
 const betaCommands = { _execute_action: { suggested_key: { default: 'Ctrl+Shift+Y' } } };

@@ -29,7 +29,7 @@ const staticRoute = (route) => {
   expect(writes).toBe(1);
   return { status, markup };
 };
-const expected = { kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Your subscription renews automatically at $12.00 per month until canceled.' };
+const expected = { kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Recurring charge detected ($12.00 per month).' };
 for (const [route, status, recognized, count] of [
   ['/checkout/recurring', 200, 'supported', 1], ['/checkout/identical', 200, 'supported', 2],
   ['/checkout/clean', 200, 'supported', 0], ['/outside', 200, 'unsupported', 0], ['/unknown', 404, 'unsupported', 0],

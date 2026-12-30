@@ -30,14 +30,20 @@ const officialChromeReferences = [
 test('current production candidate documents exact opt-in permissions and screened local persistence', () => {
   for (const path of currentCandidateDocuments) {
     const document = readCurrent(path);
-    for (const term of ['1.1.1-beta.4', 'http://*/*', 'https://*/*', 'activeTab', 'Needs review', '30']) expect(document).toContain(term);
+    for (const term of ['1.1.1-beta.5', 'http://*/*', 'https://*/*', 'activeTab', 'Needs review', '30']) expect(document).toContain(term);
     expect(document).toMatch(/exact HTTP\(S\) origin/i);
-    expect(document).toMatch(/no telemetry, accounts, or uploads/i);
+    expect(document).toMatch(/beta-only.*anonymous crash.*usage telemetry/i);
+    expect(document).toContain('https://clearchoice-beta-service.daksh07.workers.dev/api/telemetry');
+    expect(document).toContain('BETA_TELEMETRY_ENABLED');
+    expect(document).toMatch(/no accounts|without accounts/i);
+    expect(document).toMatch(/zero (?:URLs|domains|page text|PII)|no (?:URLs|domains|page text|PII)/i);
+    expect(document).toMatch(/#533[^.]*closed[^.]*structured[- ]only/i);
+    expect(document).toMatch(/zero verbatim page text/i);
     expect(document).toMatch(/never automatically confirms/i);
     expect(document).toMatch(/unreleased.*internal tester candidate.*not release-ready/i);
     expect(document).toMatch(/advisory-only/);
     expect(document).toMatch(/false positives and false negatives/);
-    expect(document).not.toMatch(/does not automatically scan pages|popup receives only typed status|no automatic page scanning/i);
+    expect(document).not.toMatch(/no telemetry|does not automatically scan pages|popup receives only typed status|no automatic page scanning/i);
   }
 });
 
@@ -70,8 +76,9 @@ test('tester handoff requires the unique identity and does not manufacture accep
   expect(guide).toMatch(/once.*means setup, not temporary access/i);
   expect(guide).toMatch(/does not approve sites or future sites/i);
   expect(guide).toMatch(/migration and rollback remain pending/i);
-  expect(feedback).toContain('1.1.1-beta.4');
+  expect(feedback).toContain('1.1.1-beta.5');
   expect(feedback).toContain('1.1.1');
+  expect(feedback).toContain('https://clearchoice-beta-service.daksh07.workers.dev/feedback');
   expect(feedback).toMatch(/do not guess hashes or verification results/i);
 });
 
@@ -119,6 +126,10 @@ test('privacy documents retention, subscriptions and user-initiated guide naviga
   expect(privacy).toMatch(/sensitive-looking static.*discarded whole/i);
   expect(privacy).toMatch(/v3 screened candidates/i);
   expect(privacy).toMatch(/no raw URL paths, queries, selectors, HTML, or form values/i);
+  expect(privacy).toContain('https://clearchoice-beta-service.daksh07.workers.dev/api/telemetry');
+  expect(privacy).toContain('https://clearchoice-beta-service.daksh07.workers.dev/feedback');
+  expect(privacy).toContain('BETA_TELEMETRY_ENABLED');
+  expect(privacy).toMatch(/event type[\s\S]*build[\s\S]*installId[\s\S]*timestamp[\s\S]*coarse OS[\s\S]*Chrome major[\s\S]*finding count[\s\S]*error code[\s\S]*(?:<=|up to )120/i);
   expect(privacy).toMatch(/deleting.*local.*does not cancel billing/i);
 });
 

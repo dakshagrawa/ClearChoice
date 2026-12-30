@@ -7,6 +7,27 @@ const requiredCommands = { _execute_action: { suggested_key: { default: 'Ctrl+Sh
 const secretManifestKeys = new Set(['api_key', 'apiKey', 'token', 'secret', 'password']);
 const executableManifestKeys = new Set(['service_worker', 'js']);
 const runtimeAssetExtension = /\.(?:css|html|js|mjs|cjs|json)$/i;
+const scopedTelemetryVersion = '1.1.1-beta.5';
+const scopedTelemetryUrls = new Set([
+  'https://clearchoice-beta-service.daksh07.workers.dev',
+  'https://clearchoice-beta-service.daksh07.workers.dev/api/telemetry',
+]);
+const allowedWorkerUrls = new Set([
+  'https://clearchoice-beta-service.daksh07.workers.dev',
+  'https://clearchoice-beta-service.daksh07.workers.dev/api/telemetry',
+  'https://clearchoice-beta-service.daksh07.workers.dev/feedback',
+  'https://help.netflix.com/en/node/407',
+  'https://support.spotify.com/us/article/cancel-premium/',
+  'https://netflix.com',
+  'https://www.netflix.com',
+  'https://spotify.com',
+  'https://www.spotify.com',
+  'http://*/*',
+  'https://*/*',
+]);
+const workerNetworkApiPattern = /\b(?:XMLHttpRequest|WebSocket)\b/;
+const fetchPattern = /\bfetch\b/;
+const urlLiteralPattern = /https?:\/\/[^\s"'`<>\\)]+/gi;
 const forbiddenArtifactPatterns = [
   ['network API', /\b(?:fetch|XMLHttpRequest|WebSocket)\b/],
   ['beacon API', /\bnavigator\s*\.\s*sendBeacon\s*\(/],
@@ -132,10 +153,26 @@ function archiveAssets(archive) {
   } catch (error) { fail(`unable to read ZIP: ${error.message}`); }
 }
 
-function findForbiddenArtifactPattern(assets) {
+function findForbiddenArtifactPattern(assets, { manifest, isZip, root }) {
+  const rootWorkerPath = isZip ? manifest.background.service_worker : join(root, manifest.background.service_worker);
+  const allowScopedWorkerFetch = manifest.version_name === scopedTelemetryVersion;
   for (const [path, source] of assets) {
+    const isRootWorker = path === rootWorkerPath;
     for (const [label, pattern] of forbiddenArtifactPatterns) {
+      if (label === 'network API' && isRootWorker && allowScopedWorkerFetch) {
+        if (workerNetworkApiPattern.test(source)) return `${path} contains forbidden runtime pattern: ${label}`;
+        continue;
+      }
       if (pattern.test(source)) return `${path} contains forbidden runtime pattern: ${label}`;
+    }
+    if (isRootWorker && allowScopedWorkerFetch) {
+      const urls = source.match(urlLiteralPattern) ?? [];
+      for (const url of urls) {
+        if (!allowedWorkerUrls.has(url)) return `${path} contains unallowlisted URL: ${url}`;
+      }
+      if (fetchPattern.test(source) && !urls.some((url) => scopedTelemetryUrls.has(url))) {
+        return `${path} contains forbidden runtime pattern: network API (fetch without pinned telemetry endpoint)`;
+      }
     }
   }
   return null;
@@ -154,9 +191,9 @@ try { manifest = JSON.parse(manifestSource); } catch (error) { fail(`unable to r
 const manifestError = validateManifest(manifest);
 if (manifestError) fail(manifestError);
 if (isDist || isZip) {
-  const artifactError = findForbiddenArtifactPattern(assets);
+  const artifactError = findForbiddenArtifactPattern(assets, { manifest, isZip, root: argument.path });
   if (artifactError) fail(`artifact policy check failed: ${artifactError}`);
-  for (const asset of [manifest.action.default_popup, 'content.js', manifest.background.service_worker]) {
+  for (const asset of [manifest.action.default_popup, 'onboarding/index.html', 'content.js', manifest.background.service_worker]) {
     const expectedPath = isZip ? asset : join(argument.path, asset);
     const entry = assets.find(([path]) => path === expectedPath);
     if (!entry || !entry[1].trim()) fail(`${asset} is missing or empty`);

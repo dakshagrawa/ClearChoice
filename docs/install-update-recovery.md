@@ -1,11 +1,11 @@
-# Install, update, and recover ClearChoice 1.1.1-beta.4
+# Install, update, and recover ClearChoice 1.1.1-beta.5
 
-Use a separate test profile and owned synthetic checkout fixtures. The Chrome numeric version is `1.1.1`. The display version is `1.1.1-beta.4`. Use the candidate’s `COVERAGE-AND-LIMITATIONS.md` for its exact commit and verification status.
+Use a separate test profile and owned synthetic checkout fixtures. The Chrome numeric version is `1.1.1`. The display version is `1.1.1-beta.5`. Use the candidate’s `COVERAGE-AND-LIMITATIONS.md` for its exact commit and verification status. Human Linux Chromium and ChromeOS acceptance remain pending.
 
 ## Verify and install
 
 1. In the supplied candidate directory, run `sha256sum -c SHA256SUMS.txt`. Keep the matching ZIP, manifest, fixture ZIP, and recovery helper together.
-2. Extract `ClearChoice-v1.1.1-beta.4-unpacked.zip` to a stable local directory. Confirm `manifest.json`, `worker.js`, `content.js`, `popup/`, and `assets/` sit directly inside it.
+2. Extract `ClearChoice-v1.1.1-beta.5-unpacked.zip` to a stable local directory. Confirm `manifest.json`, `worker.js`, `content.js`, `popup/`, `onboarding/`, and `assets/` sit directly inside it.
 3. Open `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**. On ChromeOS, select the extracted directory in **My files**. Verify the displayed build and record the extension ID. Check that **Allow access to file URLs** starts Off.
 4. To run the HTTP fixtures, extract the fixture ZIP and run `PYTHONDONTWRITEBYTECODE=1 python3 server.py` from its directory. Open `http://127.0.0.1:8765/checkout`, `/checkout/zero`, or `/clean`. On ChromeOS, the optional HTTP server uses Linux (Crostini). Directly opening the HTML files works for explicit file-only analysis.
 
@@ -39,11 +39,11 @@ Paste the copied JSON into a private local file and clear the clipboard. Keep th
 
 ## Replace a previous build in the same folder
 
-Use this path for a forward test from `1.1.0-tester.5`, `1.1.1-beta.1`, or `1.1.1-beta.2`.
+Use this path for a forward test from `1.1.0-tester.5`, `1.1.1-beta.1`, `1.1.1-beta.2`, or `1.1.1-beta.4`.
 
 1. Verify and stage the complete new runtime in a separate directory. Keep both backups from the previous section.
 2. Close mock tabs and the popup, then close Chrome. Replace the old runtime contents with the staged runtime in the same loaded directory. Keep the directory path and profile fixed. Do not choose **Remove**.
-3. Reopen Chrome and reload the existing ClearChoice card. Check that the extension ID matches, the display version is `1.1.1-beta.4`, and retention, history, subscriptions, and site exclusions are present. If anything differs, keep the original folder backup and the storage backup intact and stop the update test.
+3. Reopen Chrome and reload the existing ClearChoice card. Check that the extension ID matches, the display version is `1.1.1-beta.5`, and retention, history, subscriptions, and site exclusions are present. Because beta telemetry consent is per build, accept the one-time `onboarding/index.html` beta consent prompt for `1.1.1-beta.5` when prompted. If anything differs, keep the original folder backup and the storage backup intact and stop the update test.
 4. In-place downgrade is unsupported. Recover the data separately using the fresh-profile procedure below. Removing an installed extension can erase its local storage. Loading from a different directory can create a different extension ID.
 
 ## Restore into a fresh disposable profile

@@ -1,3 +1,12 @@
+# 1.1.1-beta.5 (unreleased internal tester candidate)
+
+- Closed `#533` via structured-only summaries (`src/core/structured-summary.ts`): findings store fixed-template summaries with at most one strictly validated numeric/date cue and zero verbatim page text; **Show on page** highlights the live source element.
+- Added beta-only mandatory anonymous crash and usage telemetry isolated behind a single `BETA_TELEMETRY_ENABLED` switch in `src/shared/beta-telemetry-config.ts`, pinned exclusively to `https://clearchoice-beta-service.daksh07.workers.dev/api/telemetry` from the service worker (sending only event type, build, random anonymous `installId`, timestamp, coarse OS family, Chrome major version, finding count, and sanitized error code/summary <=120 chars; zero URLs, domains, page text, or PII), with one-time onboarding consent (`onboarding/index.html`) required per beta build.
+- Added a no-login external Feedback + screenshot web form button (`https://clearchoice-beta-service.daksh07.workers.dev/feedback`) opened only on user click, passing only non-sensitive build/OS/Chrome/count/policy query params.
+- Scoped `scripts/verify-package.mjs` so `content.js`, `popup/*`, `onboarding/*`, and all non-worker assets forbid every network API, while root `worker.js` allows `fetch` only for `1.1.1-beta.5` alongside the exact pinned telemetry endpoint and zero unallowlisted URLs; required non-empty `onboarding/index.html` in `dist` and ZIP.
+- Updated `package.json` `overrides` (`minimatch` `11.0.31`, `parse5` `8.1.1`) to clear devDependency `npm audit` advisories with zero new runtime dependencies.
+- Release status: human Linux Chromium and ChromeOS acceptance remain **PENDING**; not release-ready or published.
+
 # 1.1.1-beta.4 (unreleased internal tester candidate)
 
 - Fixed the initial double-enable consent defect and MV3 service-worker active-tab resolution (`queryActiveBrowserTab()` single-normal-window fallback, pre-prompt window binding in `isEnableTargetTabActive`, same-origin URL reveal preservation, cold-worker readiness handling for existing permissions, active read-only `POPUP_SESSION_PORT` keepalive ping, and `await automatic.ready` in `CLEARCHOICE_AUTO_START`).

@@ -1,6 +1,6 @@
 {
   "name": "clearchoice",
-  "version": "1.1.1-beta.4",
+  "version": "1.1.1-beta.5",
   "private": true,
   "type": "module",
   "engines": {
@@ -35,7 +35,8 @@
   },
   "overrides": {
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.15"
-    }
+      "minimatch": "11.0.31"
+    },
+    "parse5": "8.1.1"
   }
 }
