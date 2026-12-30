@@ -58,11 +58,13 @@ app.innerHTML = `
             <h2>What is sent</h2>
             <ul>
               <li>Event type (for example: scan, site toggle, worker error, feedback opened)</li>
+              <li>Event timestamp</li>
               <li>Build version (<span data-build-list></span>)</li>
               <li>Coarse OS family (for example: Windows, macOS, Linux, ChromeOS)</li>
               <li>Chrome major version number</li>
               <li>Random anonymous install ID</li>
               <li>Finding count (number only)</li>
+              <li>Error code and sanitized error summary on worker errors (up to 120 characters, with URLs, paths, emails, quotes, and sensitive tokens stripped)</li>
             </ul>
           </div>
           <div class="cc-panel">

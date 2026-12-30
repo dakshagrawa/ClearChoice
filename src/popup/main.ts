@@ -60,7 +60,7 @@ app.innerHTML = `
       <div class="cc-card">
         <h2 id="beta-consent-heading">Beta telemetry required</h2>
         <p class="cc-callout">
-          Anonymous crash and aggregate usage telemetry is required for this beta build (<span data-beta-build></span>) only. It will be removed or made optional before public release.
+          Anonymous crash and aggregate usage telemetry (including event timestamps and sanitized error codes/summaries) is required for this beta build (<span data-beta-build></span>) only. It will be removed or made optional before public release.
         </p>
         <p class="cc-muted">
           No page data sent — ClearChoice never sends website URLs, domains, page text, prices, saved subscriptions, or personal or payment info.

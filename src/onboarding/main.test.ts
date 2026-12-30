@@ -91,10 +91,14 @@ it('renders clear beta-only mandatory disclosure, accepts once on click, and tra
   expect(text).toMatch(/Chrome Web Store/i);
   expect(text).toMatch(/anonymous crash/i);
   expect(text).toMatch(/event type/i);
+  expect(text).toMatch(/event timestamp/i);
   expect(text).toMatch(/coarse OS/i);
   expect(text).toMatch(/Chrome major version/i);
   expect(text).toMatch(/install ID/i);
   expect(text).toMatch(/finding count/i);
+  expect(text).toMatch(/error code/i);
+  expect(text).toMatch(/sanitized error summary.*120 char/i);
+  expect(text).toMatch(/URLs, paths, emails, quotes, and sensitive tokens stripped/i);
   expect(text).toMatch(/never/i);
   expect(text).toMatch(/URLs/i);
   expect(text).toMatch(/page text/i);
