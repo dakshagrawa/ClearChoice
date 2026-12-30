@@ -269,8 +269,27 @@ it('validates the exact worker-owned permission schema and honest operation erro
   expect(messages.isWorkerRequest(request)).toBe(true);
   for (const change of [{ tabId: undefined }, { tabId: -1 }, { tabId: Infinity }, { tabId: 1.5 }, { tabId: '42' }, { origin: 'https://merchant.test/path' }, { origin: 'https://Merchant.test' }, { windowId: 1 }])
     expect(messages.isWorkerRequest({ ...request, ...change })).toBe(false);
-  for (const error of ['permission-denied', 'operation-expired']) {
+  for (const error of ['permission-denied', 'operation-expired', 'beta-consent-required']) {
     expect(messages.isSiteResponse({ ok: false, error })).toBe(true);
     expect(messages.isSiteResponse({ ok: false, error, enabled: true })).toBe(false);
   }
+});
+
+it('accepts exact beta telemetry consent and feedback-opened worker messages', () => {
+  for (const type of ['CLEARCHOICE_BETA_CONSENT_GET', 'CLEARCHOICE_BETA_CONSENT_ACCEPT', 'CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED']) {
+    expect(messages.isWorkerRequest({ type, version: 1 })).toBe(true);
+    for (const invalid of [
+      { type },
+      { type, version: 2 },
+      { type, version: 1, extra: true },
+      { type, version: 1, accepted: true },
+      { type, version: 1, url: 'https://example.test' },
+    ]) {
+      expect(messages.isWorkerRequest(invalid)).toBe(false);
+    }
+    expect(messages.isContentRequest({ type, version: 1 })).toBe(false);
+  }
+  expect(isAnalyzeResponse({ ok: false, error: 'beta-consent-required' })).toBe(true);
+  expect(isAnalyzeResponse({ ok: false, error: 'beta-consent-required', extra: true })).toBe(false);
+  expect(messages.isLiveAnalyzeResponse({ ok: false, error: 'beta-consent-required' })).toBe(true);
 });

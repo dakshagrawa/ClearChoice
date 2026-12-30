@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 
 const listeners: Array<(message: unknown, sender: chrome.runtime.MessageSender, reply: (value: unknown) => void) => boolean | undefined> = [];
+const installedListeners: Array<(details: chrome.runtime.InstalledDetails) => void> = [];
 const permissionRemoved: Array<(permissions: chrome.permissions.Permissions) => void> = [];
 const registeredScripts: chrome.scripting.RegisteredContentScript[] = [];
 const grantedOrigins = new Set<string>();
@@ -10,9 +11,19 @@ const registerContentScripts = vi.fn(async (scripts: chrome.scripting.Registered
 const unregisterContentScripts = vi.fn(async ({ ids }: { ids: string[] }) => { for (const id of ids) { const index = registeredScripts.findIndex((script) => script.id === id); if (index >= 0) registeredScripts.splice(index, 1); } });
 const permissionRequest = vi.fn<() => Promise<boolean>>();
 const activated: Array<(info: chrome.tabs.TabActiveInfo) => void> = [];
+const tabCreate = vi.fn(async (props: chrome.tabs.CreateProperties) => ({ id: 99, url: props.url }));
+const getURL = vi.fn((path: string) => `chrome-extension://extension/${path}`);
+const fetchMock = vi.fn<typeof fetch>(async () => new Response('{"ok":true}', { status: 202 }));
 const contains = vi.fn(async ({ origins }: { origins: string[] }) => origins.every((origin) => grantedOrigins.has(origin)));
 const state: Record<string, unknown> = {};
 const sessionState: Record<string, unknown> = {};
+const acceptedBetaTelemetry = () => ({
+  version: 1,
+  build: '1.1.1-beta.5',
+  accepted: true,
+  acceptedAt: '2026-12-30T05:00:00.000Z',
+  installId: '123e4567-e89b-42d3-a456-426614174000',
+});
 const setAccessLevel = vi.fn().mockResolvedValue(undefined);
 const sessionAccessLevel = vi.fn().mockResolvedValue(undefined);
 const sessionGet = vi.fn().mockImplementation(async (key: string | null) => key === null ? { ...sessionState } : ({ [key]: sessionState[key] }));
@@ -29,10 +40,15 @@ const sendMessage = vi.fn().mockImplementation(async (_tab: number, message: { t
 const get = vi.fn().mockImplementation(async () => ({ ...state }));
 const set = vi.fn().mockImplementation(async (value: Record<string, unknown>) => { Object.assign(state, value); });
 const popup = { id: 'extension', url: 'chrome-extension://extension/popup/index.html' } as chrome.runtime.MessageSender;
+const onboarding = { id: 'extension', tab: { id: 99 }, frameId: 0, url: 'chrome-extension://extension/onboarding/index.html' } as chrome.runtime.MessageSender;
 const content = { id: 'extension', tab: { id: 42 }, frameId: 0, documentId: 'doc-A', url: 'https://merchant.test/checkout' } as chrome.runtime.MessageSender;
 
-async function boot() {
-  vi.stubGlobal('chrome', { runtime: { id: 'extension', onConnect: { addListener: vi.fn() }, onMessage: { addListener: (fn: typeof listeners[number]) => listeners.push(fn) } }, tabs: { onActivated: { addListener: (fn: typeof activated[number]) => activated.push(fn) }, query, get: tabGet, sendMessage, onUpdated: { addListener: (fn: typeof updated[number]) => updated.push(fn) }, onRemoved: { addListener: (fn: typeof removedTabs[number]) => removedTabs.push(fn) } }, action: { setBadgeText: badgeText }, permissions: { request: permissionRequest, contains, onRemoved: { addListener: (fn: typeof permissionRemoved[number]) => permissionRemoved.push(fn) } }, scripting: { executeScript, getRegisteredContentScripts, registerContentScripts, unregisterContentScripts }, storage: { local: { setAccessLevel, get, set }, session: { setAccessLevel: sessionAccessLevel, get: sessionGet, set: sessionSet, remove: sessionRemove } } });
+async function boot(options: { seedBetaConsent?: boolean } = {}) {
+  if (options.seedBetaConsent !== false && !Object.hasOwn(state, 'betaTelemetry')) {
+    state.betaTelemetry = acceptedBetaTelemetry();
+  }
+  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('chrome', { runtime: { id: 'extension', getURL, onInstalled: { addListener: (fn: typeof installedListeners[number]) => installedListeners.push(fn) }, onConnect: { addListener: vi.fn() }, onMessage: { addListener: (fn: typeof listeners[number]) => listeners.push(fn) } }, tabs: { create: tabCreate, onActivated: { addListener: (fn: typeof activated[number]) => activated.push(fn) }, query, get: tabGet, sendMessage, onUpdated: { addListener: (fn: typeof updated[number]) => updated.push(fn) }, onRemoved: { addListener: (fn: typeof removedTabs[number]) => removedTabs.push(fn) } }, action: { setBadgeText: badgeText }, permissions: { request: permissionRequest, contains, onRemoved: { addListener: (fn: typeof permissionRemoved[number]) => permissionRemoved.push(fn) } }, scripting: { executeScript, getRegisteredContentScripts, registerContentScripts, unregisterContentScripts }, storage: { local: { setAccessLevel, get, set }, session: { setAccessLevel: sessionAccessLevel, get: sessionGet, set: sessionSet, remove: sessionRemove } } });
   await import('./index');
   await vi.waitFor(() => expect(listeners).toHaveLength(1));
   await new Promise<void>((resolve) => { listeners[0]({ type: 'INVALID' }, popup, () => resolve()); });
@@ -646,7 +662,7 @@ it('does not acknowledge failed mark or deletion and leaves stored history uncha
     .toEqual({ ok: false, error: 'request-failed' });
   expect(state.reviewHistory).toHaveLength(1);
 });
-afterEach(async () => { window.dispatchEvent(new Event('pagehide')); document.body.replaceChildren(); vi.useRealTimers(); await new Promise(resolve=>setTimeout(resolve,0)); vi.restoreAllMocks(); contains.mockReset().mockImplementation(async ({ origins }: { origins: string[] }) => origins.every((origin) => grantedOrigins.has(origin))); setAccessLevel.mockReset().mockResolvedValue(undefined); permissionRequest.mockReset(); activated.length = 0; updated.length = 0; removedTabs.length = 0; listeners.length = 0; permissionRemoved.length = 0; registeredScripts.length = 0; grantedOrigins.clear(); for (const key of Object.keys(state)) delete state[key]; for (const key of Object.keys(sessionState)) delete sessionState[key]; vi.clearAllMocks(); executeScript.mockReset().mockResolvedValue([{ frameId: 0, documentId: 'doc-A', result: undefined }]); set.mockReset().mockImplementation(async (value: Record<string, unknown>) => { Object.assign(state, value); }); unregisterContentScripts.mockReset().mockImplementation(async ({ ids }: { ids: string[] }) => { for (const id of ids) { const index = registeredScripts.findIndex((script) => script.id === id); if (index >= 0) registeredScripts.splice(index, 1); } }); get.mockReset().mockImplementation(async () => ({ ...state })); sendMessage.mockReset().mockImplementation(async (_tab: number, message: { type: string }) => message.type === 'CLEARCHOICE_AUTO_START' ? { ok: true } : { ok: true, status: 'unsupported-context', findingCount: 0 }); query.mockReset().mockResolvedValue([{ id: 42 }]); tabGet.mockReset().mockResolvedValue({ id: 42, url: 'https://merchant.test/checkout' }); vi.resetModules(); vi.unstubAllGlobals(); });
+afterEach(async () => { window.dispatchEvent(new Event('pagehide')); document.body.replaceChildren(); vi.useRealTimers(); await new Promise(resolve=>setTimeout(resolve,0)); vi.restoreAllMocks(); contains.mockReset().mockImplementation(async ({ origins }: { origins: string[] }) => origins.every((origin) => grantedOrigins.has(origin))); setAccessLevel.mockReset().mockResolvedValue(undefined); permissionRequest.mockReset(); tabCreate.mockReset().mockImplementation(async (props: chrome.tabs.CreateProperties) => ({ id: 99, url: props.url })); getURL.mockReset().mockImplementation((path: string) => `chrome-extension://extension/${path}`); fetchMock.mockReset().mockImplementation(async () => new Response('{"ok":true}', { status: 202 })); installedListeners.length = 0; activated.length = 0; updated.length = 0; removedTabs.length = 0; listeners.length = 0; permissionRemoved.length = 0; registeredScripts.length = 0; grantedOrigins.clear(); for (const key of Object.keys(state)) delete state[key]; for (const key of Object.keys(sessionState)) delete sessionState[key]; vi.clearAllMocks(); executeScript.mockReset().mockResolvedValue([{ frameId: 0, documentId: 'doc-A', result: undefined }]); set.mockReset().mockImplementation(async (value: Record<string, unknown>) => { Object.assign(state, value); }); unregisterContentScripts.mockReset().mockImplementation(async ({ ids }: { ids: string[] }) => { for (const id of ids) { const index = registeredScripts.findIndex((script) => script.id === id); if (index >= 0) registeredScripts.splice(index, 1); } }); get.mockReset().mockImplementation(async () => ({ ...state })); sendMessage.mockReset().mockImplementation(async (_tab: number, message: { type: string }) => message.type === 'CLEARCHOICE_AUTO_START' ? { ok: true } : { ok: true, status: 'unsupported-context', findingCount: 0 }); query.mockReset().mockResolvedValue([{ id: 42 }]); tabGet.mockReset().mockResolvedValue({ id: 42, url: 'https://merchant.test/checkout' }); vi.resetModules(); vi.unstubAllGlobals(); });
 
 const autoBatch = (requestId = 'auto-1') => {
   const screenedExcerpt = 'Monthly plan $10.00';
@@ -2638,13 +2654,15 @@ it('beta.4: preserves pending enable on same-origin URL reveal during prompt but
 });
 
 it('beta.4: completes existing-permission CLEARCHOICE_SITE_ENABLE even before cold worker readiness finishes', async () => {
+  state.betaTelemetry = acceptedBetaTelemetry();
   grantedOrigins.add('https://merchant.test/*');
   let releaseReady!: () => void;
   get.mockImplementationOnce(async () => {
     await new Promise<void>((resolve) => { releaseReady = resolve; });
     return structuredClone(state);
   });
-  vi.stubGlobal('chrome', { runtime: { id: 'extension', onConnect: { addListener: vi.fn() }, onMessage: { addListener: (fn: typeof listeners[number]) => listeners.push(fn) } }, tabs: { onActivated: { addListener: (fn: typeof activated[number]) => activated.push(fn) }, query, get: tabGet, sendMessage, onUpdated: { addListener: (fn: typeof updated[number]) => updated.push(fn) }, onRemoved: { addListener: (fn: typeof removedTabs[number]) => removedTabs.push(fn) } }, action: { setBadgeText: badgeText }, permissions: { request: permissionRequest, contains, onRemoved: { addListener: (fn: typeof permissionRemoved[number]) => permissionRemoved.push(fn) } }, scripting: { executeScript, getRegisteredContentScripts, registerContentScripts, unregisterContentScripts }, storage: { local: { setAccessLevel, get, set }, session: { setAccessLevel: sessionAccessLevel, get: sessionGet, set: sessionSet, remove: sessionRemove } } });
+  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('chrome', { runtime: { id: 'extension', getURL, onInstalled: { addListener: (fn: typeof installedListeners[number]) => installedListeners.push(fn) }, onConnect: { addListener: vi.fn() }, onMessage: { addListener: (fn: typeof listeners[number]) => listeners.push(fn) } }, tabs: { create: tabCreate, onActivated: { addListener: (fn: typeof activated[number]) => activated.push(fn) }, query, get: tabGet, sendMessage, onUpdated: { addListener: (fn: typeof updated[number]) => updated.push(fn) }, onRemoved: { addListener: (fn: typeof removedTabs[number]) => removedTabs.push(fn) } }, action: { setBadgeText: badgeText }, permissions: { request: permissionRequest, contains, onRemoved: { addListener: (fn: typeof permissionRemoved[number]) => permissionRemoved.push(fn) } }, scripting: { executeScript, getRegisteredContentScripts, registerContentScripts, unregisterContentScripts }, storage: { local: { setAccessLevel, get, set }, session: { setAccessLevel: sessionAccessLevel, get: sessionGet, set: sessionSet, remove: sessionRemove } } });
   await import('./index');
   await vi.waitFor(() => expect(listeners).toHaveLength(1));
   await vi.waitFor(() => expect(releaseReady).toBeTypeOf('function'));
@@ -2668,4 +2686,221 @@ it('beta.4: passive popup keepalive port rejects spoofed senders and makes zero 
   expect(goodDisconnect).not.toHaveBeenCalled();
   expect(state).toEqual(before);
   expect(registerContentScripts).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['missing', undefined],
+  ['declined', { version: 1, build: '1.1.1-beta.5', accepted: false, installId: '123e4567-e89b-42d3-a456-426614174000' }],
+  ['wrong-build', { version: 1, build: '1.1.1-beta.4', accepted: true, acceptedAt: '2026-12-20T00:00:00.000Z', installId: '123e4567-e89b-42d3-a456-426614174000' }],
+  ['corrupt', { version: 1, build: '1.1.1-beta.5', accepted: true, installId: 'not-a-uuid' }],
+])('beta.5: fails closed on manual, auto, and site-enable scans with zero fetch when consent is %s', async (_label, consent) => {
+  if (consent !== undefined) state.betaTelemetry = consent;
+  state.grantState = {
+    version: 2,
+    global: 'on',
+    futureSites: 'approve',
+    generation: 1,
+    sites: { 'https://merchant.test': { decision: 'allow', generation: 1 } },
+    grants: { 'https://merchant.test': { enabled: true, generation: 1 } },
+  };
+  grantedOrigins.add('https://merchant.test/*');
+  await boot({ seedBetaConsent: false });
+
+  expect(await dispatch({ type: 'CLEARCHOICE_ANALYZE' }, popup)).toEqual({ ok: false, error: 'beta-consent-required' });
+  expect(await dispatch({ type: 'CLEARCHOICE_ANALYZE', version: 2 }, popup)).toEqual({ ok: false, error: 'beta-consent-required' });
+  expect(await dispatch({
+    type: 'CLEARCHOICE_SUBMIT',
+    nonce: 'nonce-1',
+    batch: { type: 'CLEARCHOICE_FINDINGS_BATCH', version: 1, requestId: 'req-1', findings: [] },
+  }, content)).toEqual({ ok: false, error: 'beta-consent-required' });
+  expect(await dispatch({ type: 'CLEARCHOICE_AUTO_STATUS' }, content)).toEqual({ ok: false, error: 'request-failed' });
+  expect(await dispatch({
+    type: 'CLEARCHOICE_AUTO_DOCUMENT_STATUS',
+    version: 1,
+    generation: 1,
+    requestId: 'status-1',
+    status: 'supported-zero',
+  }, content)).toEqual({ ok: false, error: 'request-failed' });
+  expect(await dispatch({
+    type: 'CLEARCHOICE_AUTO_SUBMIT',
+    version: 1,
+    generation: 1,
+    batch: { type: 'CLEARCHOICE_FINDINGS_BATCH', version: 1, requestId: 'auto-1', findings: [] },
+  }, content)).toEqual({ ok: false, error: 'request-failed' });
+  expect(await dispatch({ type: 'CLEARCHOICE_SITE_ENABLE', origin: 'https://merchant.test' }, popup))
+    .toEqual({ ok: false, error: 'beta-consent-required' });
+  expect(await dispatch({ type: 'CLEARCHOICE_SITE_ENABLE', origin: 'https://merchant.test', tabId: 42 }, popup))
+    .toEqual({ ok: false, error: 'beta-consent-required' });
+  expect(await dispatch({ type: 'CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION', origin: 'https://merchant.test', tabId: 42 }, popup))
+    .toEqual({ ok: false, error: 'beta-consent-required' });
+
+  updated[0](42, { status: 'complete' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  expect(executeScript).not.toHaveBeenCalled();
+  expect(permissionRequest).not.toHaveBeenCalled();
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  // Read/pause/revoke/existing-data controls remain accessible before beta consent.
+  expect(await dispatch({ type: 'CLEARCHOICE_POLICY_GET', version: 1 }, popup)).toMatchObject({ type: 'CLEARCHOICE_POLICY_GET', version: 1 });
+  expect(await dispatch({ type: 'CLEARCHOICE_REVIEW_LIST', version: 1, offset: 0, limit: 10 }, popup)).toMatchObject({ type: 'CLEARCHOICE_REVIEW_LIST', version: 1 });
+  expect(await dispatch({ type: 'CLEARCHOICE_SUBSCRIPTION_LIST', version: 1 }, popup)).toMatchObject({ type: 'CLEARCHOICE_SUBSCRIPTION_LIST', version: 1 });
+  expect(await dispatch({ type: 'CLEARCHOICE_SITE_REVOKE', origin: 'https://merchant.test' }, popup)).toMatchObject({ ok: true, enabled: false });
+  expect(await dispatch({ type: 'CLEARCHOICE_POLICY_SET', version: 1, global: 'off' }, popup)).toMatchObject({ policy: { global: 'off' } });
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('beta.5: restricts onboardingSender strictly to CONSENT_GET and CONSENT_ACCEPT', async () => {
+  await boot({ seedBetaConsent: false });
+  const onboardingNoTab = { id: 'extension', url: 'chrome-extension://extension/onboarding/index.html' } as chrome.runtime.MessageSender;
+
+  for (const sender of [onboarding, onboardingNoTab, popup]) {
+    expect(await dispatch({ type: 'CLEARCHOICE_BETA_CONSENT_GET', version: 1 }, sender)).toEqual({
+      ok: true,
+      enabled: true,
+      accepted: false,
+      build: '1.1.1-beta.5',
+    });
+  }
+
+  for (const sender of [
+    content,
+    { ...onboarding, id: 'other' },
+    { ...onboarding, frameId: 1 },
+    { ...onboarding, url: `${onboarding.url}?fake` },
+  ]) {
+    expect(await dispatch({ type: 'CLEARCHOICE_BETA_CONSENT_GET', version: 1 }, sender as chrome.runtime.MessageSender))
+      .toEqual({ ok: false, error: 'request-failed' });
+    expect(await dispatch({ type: 'CLEARCHOICE_BETA_CONSENT_ACCEPT', version: 1 }, sender as chrome.runtime.MessageSender))
+      .toEqual({ ok: false, error: 'request-failed' });
+  }
+
+  for (const forbidden of [
+    { type: 'CLEARCHOICE_ANALYZE' },
+    { type: 'CLEARCHOICE_SITE_ENABLE', origin: 'https://merchant.test', tabId: 42 },
+    { type: 'CLEARCHOICE_POLICY_SET', version: 1, global: 'off' },
+    { type: 'CLEARCHOICE_REVIEW_LIST', version: 1, offset: 0, limit: 10 },
+    { type: 'CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED', version: 1 },
+  ]) {
+    expect(await dispatch(forbidden, onboarding)).toEqual({ ok: false, error: 'request-failed' });
+    expect(await dispatch(forbidden, onboardingNoTab)).toEqual({ ok: false, error: 'request-failed' });
+  }
+
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  // Accept from onboarding tab fires install_consent_accepted without blocking on hanging fetch.
+  fetchMock.mockImplementationOnce(() => new Promise(() => undefined));
+  expect(await dispatch({ type: 'CLEARCHOICE_BETA_CONSENT_ACCEPT', version: 1 }, onboarding)).toEqual({
+    ok: true,
+    accepted: true,
+    build: '1.1.1-beta.5',
+  });
+  expect(await dispatch({ type: 'CLEARCHOICE_BETA_CONSENT_GET', version: 1 }, onboarding)).toEqual({
+    ok: true,
+    enabled: true,
+    accepted: true,
+    build: '1.1.1-beta.5',
+  });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+  expect(url).toBe('https://clearchoice-beta-service.daksh07.workers.dev/api/telemetry');
+  expect(init.credentials).toBe('omit');
+  expect(JSON.parse(String(init.body))).toMatchObject({
+    version: 1,
+    build: '1.1.1-beta.5',
+    eventType: 'install_consent_accepted',
+  });
+
+  // feedback_opened is accepted from popupSender only.
+  expect(await dispatch({ type: 'CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED', version: 1 }, content))
+    .toEqual({ ok: false, error: 'request-failed' });
+  expect(await dispatch({ type: 'CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED', version: 1 }, popup))
+    .toEqual({ ok: true });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  expect(JSON.parse(String(fetchMock.mock.calls[1]![1]!.body))).toMatchObject({ eventType: 'feedback_opened' });
+});
+
+it('beta.5: CONSENT_ACCEPT fails closed when storage write cannot be confirmed', async () => {
+  await boot({ seedBetaConsent: false });
+  set.mockRejectedValueOnce(new Error('quota exceeded'));
+  expect(await dispatch({ type: 'CLEARCHOICE_BETA_CONSENT_ACCEPT', version: 1 }, onboarding))
+    .toEqual({ ok: false, error: 'request-failed' });
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it.each(['missing', 'wrong-build', 'corrupt', 'accepted'])('beta.5: onInstalled opens onboarding only when consent is not accepted (%s)', async (mode) => {
+  if (mode === 'wrong-build') state.betaTelemetry = { ...acceptedBetaTelemetry(), build: '1.1.1-beta.4' };
+  if (mode === 'corrupt') state.betaTelemetry = { bad: true };
+  if (mode === 'accepted') state.betaTelemetry = acceptedBetaTelemetry();
+  await boot({ seedBetaConsent: false });
+  expect(installedListeners).toHaveLength(1);
+  installedListeners[0]({ reason: 'install' } as chrome.runtime.InstalledDetails);
+  if (mode === 'accepted') {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(tabCreate).not.toHaveBeenCalled();
+  } else {
+    await vi.waitFor(() => expect(tabCreate).toHaveBeenCalledExactlyOnceWith({ url: 'chrome-extension://extension/onboarding/index.html' }));
+  }
+});
+
+it('beta.5: fires site_enabled (only once on new enable), site_denied, manual_scan, auto_scan, and sanitized worker_error non-blockingly', async () => {
+  await boot();
+  fetchMock.mockImplementation(() => Promise.reject(new TypeError('offline')));
+
+  // site_denied
+  permissionRequest.mockResolvedValueOnce(false);
+  expect(await dispatch({ type: 'CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION', origin: 'https://merchant.test', tabId: 42 }, popup))
+    .toEqual({ ok: false, error: 'permission-denied' });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))).toMatchObject({ eventType: 'site_denied' });
+
+  // site_enabled (first time only)
+  grantedOrigins.add('https://merchant.test/*');
+  expect(await dispatch({ type: 'CLEARCHOICE_SITE_ENABLE', origin: 'https://merchant.test', tabId: 42 }, popup))
+    .toEqual({ ok: true, enabled: true, permitted: true });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  expect(JSON.parse(String(fetchMock.mock.calls[1]![1]!.body))).toMatchObject({ eventType: 'site_enabled' });
+  expect(await dispatch({ type: 'CLEARCHOICE_SITE_ENABLE', origin: 'https://merchant.test', tabId: 42 }, popup))
+    .toEqual({ ok: true, enabled: true, permitted: true });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+
+  // manual_scan (non-blocking even if fetch rejects)
+  sendMessage.mockImplementationOnce(async (_tab: number, message: { requestId: string; nonce: string }) => {
+    await dispatch({
+      type: 'CLEARCHOICE_SUBMIT',
+      nonce: message.nonce,
+      batch: { type: 'CLEARCHOICE_FINDINGS_BATCH', version: 1, requestId: message.requestId, findings: [] },
+    }, content);
+    return { ok: true, status: 'supported', findingCount: 0 };
+  });
+  expect(await dispatch({ type: 'CLEARCHOICE_ANALYZE' }, popup)).toEqual({ ok: true, status: 'supported', findingCount: 0 });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+  expect(JSON.parse(String(fetchMock.mock.calls[2]![1]!.body))).toMatchObject({ eventType: 'manual_scan', findingCount: 0 });
+
+  // auto_scan
+  const grantState = state.grantState as { grants: Record<string, { generation: number }> };
+  const generation = grantState.grants['https://merchant.test'].generation;
+  expect(await dispatch({ type: 'CLEARCHOICE_AUTO_STATUS' }, content)).toEqual({ ok: true, generation });
+  sendMessage.mockImplementation(async (_tab: number, message: { type: string; requestId: string; nonce: string }) => (
+    message.type === 'CLEARCHOICE_FINDINGS_CHALLENGE'
+      ? { type: 'CLEARCHOICE_FINDINGS_CHALLENGE_RESPONSE', version: 1, requestId: message.requestId, nonce: message.nonce }
+      : { ok: true }
+  ));
+  expect(await dispatch({
+    type: 'CLEARCHOICE_AUTO_SUBMIT',
+    version: 1,
+    generation,
+    batch: { type: 'CLEARCHOICE_FINDINGS_BATCH', version: 1, requestId: 'auto-scan-1', findings: [] },
+  }, content)).toEqual({ ok: true, findingCount: 0 });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+  expect(JSON.parse(String(fetchMock.mock.calls[3]![1]!.body))).toMatchObject({ eventType: 'auto_scan', findingCount: 0 });
+
+  // worker_error with sanitized message
+  get.mockRejectedValueOnce(new Error('Storage failed for https://secret.test/x alice@example.com 4111-1111-1111-1111'));
+  expect(await dispatch({ type: 'CLEARCHOICE_SUBSCRIPTION_LIST', version: 1 }, popup)).toEqual({ ok: false, error: 'request-failed' });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+  const errorBody = JSON.parse(String(fetchMock.mock.calls[4]![1]!.body)) as Record<string, unknown>;
+  expect(errorBody).toMatchObject({ eventType: 'worker_error', errorCode: 'handle_error' });
+  expect(String(errorBody.errorSummary)).not.toMatch(/secret\.test|alice@example\.com|4111/);
 });

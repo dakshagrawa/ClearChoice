@@ -1,3 +1,17 @@
+import { BETA_BUILD_ID, BETA_TELEMETRY_ENABLED } from '../shared/beta-telemetry-config';
+import {
+  BETA_TELEMETRY_STORAGE_KEY,
+  acceptBetaTelemetryConsent,
+  hasAcceptedCurrentBetaTelemetry,
+  loadBetaTelemetryConsent,
+  type BetaTelemetryConsent,
+} from '../shared/beta-telemetry';
+import {
+  isBetaConsentAcceptRequest,
+  isBetaConsentGetRequest,
+  isTelemetryFeedbackOpenedRequest,
+} from '../shared/messages';
+import { sendBetaTelemetry } from './telemetry';
 import { hasSensitiveEvidence } from '../core/sensitive';
 import { buildStructuredSummary, isStructuredSummary } from '../core/structured-summary';
 import { isFilePortRequestV2, isFileExtractionV2 } from '../shared/messages';
@@ -48,9 +62,18 @@ function clearAllFileDocuments(): void {
 function fileLive(owner: FileOwner): boolean {
   return owner.connected && fileOwners.has(owner) && Date.now() < owner.expires && !grants.scanningOff();
 }
+let betaConsentKnown = !BETA_TELEMETRY_ENABLED;
+async function hasAcceptedBetaTelemetry(): Promise<boolean> {
+  if (!BETA_TELEMETRY_ENABLED) return true;
+  try {
+    return hasAcceptedCurrentBetaTelemetry(await loadBetaTelemetryConsent());
+  } catch {
+    return false;
+  }
+}
 const isFile = (url: unknown): boolean => typeof url === 'string' && /^file:\/\//i.test(url);
 async function fileCheckpoint(owner: FileOwner): Promise<boolean> {
-  if (!fileLive(owner)) return false;
+  if (!fileLive(owner) || !(await hasAcceptedBetaTelemetry())) return false;
   const policy = await grants.policy();
   if (!fileLive(owner) || policy.global === 'off' || policy.generation !== owner.generation) return false;
   const tab = await queryActiveBrowserTab().then(entry => entry ? { id: entry.id, windowId: entry.windowId } : undefined);
@@ -73,6 +96,7 @@ async function prepareFile(owner: FileOwner): Promise<void> {
   // Check session availability without reading or changing legacy epoch state.
   await chrome.storage.session.get([]);
   if (!await ensureReady() || !fileLive(owner)) throw new Error('Unavailable');
+  if (!(await hasAcceptedBetaTelemetry())) { retireFile(owner, 'unavailable'); return; }
   const policy = await grants.policy();
   if (!fileLive(owner) || policy.global === 'off') throw new Error('Paused');
   owner.generation = policy.generation;
@@ -87,6 +111,7 @@ async function prepareFile(owner: FileOwner): Promise<void> {
   filePost(owner, { type: 'FILE_READY', version: owner.version, intentId: owner.intentId });
 }
 async function approveFile(owner: FileOwner): Promise<void> {
+  if (!(await hasAcceptedBetaTelemetry())) { retireFile(owner, 'unavailable'); return; }
   if (!owner.documentId || !await fileCheckpoint(owner) || await fileProbe(owner) !== owner.documentId
     || !await fileCheckpoint(owner)) throw new Error('Document changed');
   await chrome.scripting.executeScript({ target: { tabId: owner.tabId!, documentIds: [owner.documentId] }, files: ['content.js'] });
@@ -109,6 +134,7 @@ async function approveFile(owner: FileOwner): Promise<void> {
   fileDisplays.set(owner.tabId!, { documentId: owner.documentId, requestId: owner.requestId, generation: owner.generation! });
   fileOwners.delete(owner); clearTimeout(owner.timer);
   filePost(owner, { type: 'FILE_RESULT', version: owner.version, intentId: owner.intentId, status: extracted.status, findingCount: findings.length, findings });
+  void sendBetaTelemetry('file_scan', { findingCount: Math.min(100, Math.max(0, findings.length)) });
 }
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name === POPUP_SESSION_PORT) {
@@ -221,6 +247,7 @@ async function initialize(): Promise<boolean> {
     if (access.some((entry) => entry.status === 'rejected')) return false;
     await store.readHistory();
     await grants.reconcile();
+    betaConsentKnown = await hasAcceptedBetaTelemetry();
     readinessKnown = true;
     return true;
   } catch { return false; }
@@ -230,6 +257,19 @@ function ensureReady(): Promise<boolean> {
   if (!ready) ready = initialize().then((ok) => { if (!ok) ready = undefined; return ok; });
   return ready;
 }
+chrome.runtime.onInstalled?.addListener(() => {
+  if (!BETA_TELEMETRY_ENABLED) return;
+  void (async () => {
+    if (await hasAcceptedBetaTelemetry()) return;
+    const url = chrome.runtime.getURL?.('onboarding/index.html');
+    if (url) await chrome.tabs.create?.({ url });
+  })().catch(() => undefined);
+});
+chrome.storage.onChanged?.addListener((changes, area) => {
+  if (area !== 'local' || !Object.hasOwn(changes, BETA_TELEMETRY_STORAGE_KEY)) return;
+  const raw = changes[BETA_TELEMETRY_STORAGE_KEY]?.newValue;
+  betaConsentKnown = !BETA_TELEMETRY_ENABLED || hasAcceptedCurrentBetaTelemetry((raw ?? null) as BetaTelemetryConsent | null);
+});
 void ensureReady();
 const pending = new Map<string, { tabId: number; documentId: string; nonce: string; requestId: string; origin: string; policyGeneration: number; count?: number; savedCount?: number; pageOnlyCount?: number; version?: 2 }>();
 const revoking = new Set<string>();
@@ -290,6 +330,11 @@ function popupSender(sender: chrome.runtime.MessageSender): boolean {
   return sender.id === chrome.runtime.id && sender.tab === undefined
     && sender.url === `chrome-extension://${chrome.runtime.id}/popup/index.html`;
 }
+function onboardingSender(sender: chrome.runtime.MessageSender): boolean {
+  return sender.id === chrome.runtime.id
+    && (sender.tab === undefined ? sender.frameId === undefined || sender.frameId === 0 : sender.frameId === 0)
+    && sender.url === `chrome-extension://${chrome.runtime.id}/onboarding/index.html`;
+}
 async function liveChallenge(tabId: number, documentId: string, requestId: string, checkpoint?: () => Promise<boolean>): Promise<boolean> {
   try {
     // documentId can address a retained old document. frameId additionally asks
@@ -330,7 +375,10 @@ async function enableSiteNow(origin: string, tabId: number, currentSite: () => P
     if (typeof started !== 'object' || started === null || Object.keys(started).length !== 1
       || !('ok' in started) || started.ok !== true || !await currentSite()
       || !await grants.isEnabled(origin, generation) || !await currentSite()) throw new Error('Bootstrap start refused');
-    if (newlyEnabled) await grants.completeEnable(origin, generation);
+    if (newlyEnabled) {
+      await grants.completeEnable(origin, generation);
+      void sendBetaTelemetry('site_enabled');
+    }
   } catch {
     if (newlyEnabled) {
       try { await grants.rollbackEnable(origin, generation); }
@@ -347,6 +395,7 @@ async function enableSiteNow(origin: string, tabId: number, currentSite: () => P
 async function enrollNavigation(tabId: number): Promise<void> {
   const epoch = navigationEpochs.get(tabId) ?? 0;
   if (!await ensureReady() || enableOperations.has(tabId) || enableOperations.size >= 32) return;
+  if (!(await hasAcceptedBetaTelemetry())) return;
   const tab = await chrome.tabs.get(tabId);
   const origin = senderOrigin(tab.url);
   if (tab.id !== tabId || !origin || epoch !== (navigationEpochs.get(tabId) ?? 0)) return;
@@ -378,6 +427,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     const request = message as Record<string, unknown>;
     const policyGeneration = (await grants.policy()).generation;
     if (request.type === CLEARCHOICE_AUTO_STATUS) {
+      if (!(await hasAcceptedBetaTelemetry())) return { ok: false, error: 'request-failed' };
       // Read-only grant checks cannot wait on history's queue: its challenge may
       // be awaiting this very bootstrap. Tracking uses the independent UI queue.
       return await (async () => {
@@ -400,6 +450,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     }
     if (request.type === CLEARCHOICE_AUTO_DOCUMENT_STATUS) {
       if (!isAutomaticDocumentStatus(message) || !contentSender(sender)) return { ok: false, error: 'request-failed' };
+      if (!(await hasAcceptedBetaTelemetry())) return { ok: false, error: 'request-failed' };
       const origin = senderOrigin(sender.origin ?? sender.url);
       if (!origin || senderOrigin(sender.url) !== origin) return { ok: false, error: 'request-failed' };
       const tabId = sender.tab!.id!;
@@ -421,6 +472,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
     }
     if (request.type === CLEARCHOICE_AUTO_SUBMIT) {
       if (!isAutomaticObservation(message) || !contentSender(sender)) return { ok: false, error: 'request-failed' };
+      if (!(await hasAcceptedBetaTelemetry())) return { ok: false, error: 'request-failed' };
       const tabId = sender.tab!.id!;
       const documentId = sender.documentId!;
       const origin = senderOrigin(sender.origin ?? sender.url);
@@ -466,10 +518,12 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
       const published = await store.enqueue(async () => await checkpoint()
         && await badges.publish(badge, documentId, message.generation, findingCount));
       if (!published) return { ok: false, error: 'request-failed' };
+      void sendBetaTelemetry('auto_scan', { findingCount: Math.min(100, Math.max(0, findingCount)) });
       return liveReceipt ?? { ok: true, findingCount };
     }
     if (request.type === CLEARCHOICE_SUBMIT) {
       if (!contentSender(sender)) return { ok: false, error: 'request-failed' };
+      if (!(await hasAcceptedBetaTelemetry())) return { ok: false, error: 'beta-consent-required' };
       const scan = pending.get(sender.documentId!);
       const batch = request.batch as { requestId: string };
       if (!scan || scan.policyGeneration !== policyGeneration || scan.tabId !== sender.tab!.id || scan.nonce !== request.nonce
@@ -497,11 +551,13 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
         scan.count = live.findings.length;
         scan.savedCount = retained.length;
         scan.pageOnlyCount = pageOnlyIndices.length;
+        void sendBetaTelemetry('manual_scan', { findingCount: Math.min(100, Math.max(0, scan.count)) });
         return { ok: true, version: 3, requestId: live.requestId, findingCount: scan.count, savedCount: scan.savedCount, pageOnlyIndices };
       }
       const result = await store.upsertFindings(request.batch, scan.origin, checkpoint);
       if (pending.get(scan.documentId) !== scan || !await grants.manualAllowed(scan.origin, policyGeneration) || !(await isCurrentActiveTab(scan.tabId))) return { ok: false, error: 'request-failed' };
       scan.count = result.ids.length;
+      void sendBetaTelemetry('manual_scan', { findingCount: Math.min(100, Math.max(0, result.ids.length)) });
       return { ok: true, findingCount: result.ids.length };
     }
     if (request.type === CLEARCHOICE_DISMISSED_GET || request.type === CLEARCHOICE_DISMISSED_SET) {
@@ -595,6 +651,7 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
       // A second tab read guards against a same-tab navigation while the focus check awaits.
       if (senderOrigin((await chrome.tabs.get(active.id)).url) !== origin) return { ok: false, error: 'request-failed' };
       if (request.type === CLEARCHOICE_SITE_ENABLE) {
+        if (!(await hasAcceptedBetaTelemetry())) return { ok: false, error: 'beta-consent-required' };
         const expectedWindowId = active.windowId;
         const currentSite = async () => await isEnableTargetTabActive(active.id!, expectedWindowId)
           && senderOrigin((await chrome.tabs.get(active.id!)).url) === origin;
@@ -607,6 +664,9 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
       const permitted = await chrome.permissions.contains({ origins: [`${origin}/*`] });
       return { ok: true, enabled: state.grants[origin]?.enabled === true && permitted
         && await grants.isEnabled(origin, state.grants[origin].generation), permitted };
+    }
+    if (request.type === CLEARCHOICE_ANALYZE && !(await hasAcceptedBetaTelemetry())) {
+      return { ok: false, error: 'beta-consent-required' };
     }
     const tab = await queryActiveBrowserTab();
     const tabId = tab?.id;
@@ -673,8 +733,10 @@ async function handle(message: unknown, sender: chrome.runtime.MessageSender): P
       return response;
     } finally { if (pending.get(documentId) === scan) pending.delete(documentId); }
   } catch (error) {
-    if (isPolicyRequest(message) && popupSender(sender) && error instanceof Error && error.message.startsWith('Revocation could not be confirmed'))
-      return { ok: false, error: 'revocation-unsafe' };
+    const revocationUnsafe = isPolicyRequest(message) && popupSender(sender)
+      && error instanceof Error && error.message.startsWith('Revocation could not be confirmed');
+    void sendBetaTelemetry('worker_error', { errorCode: revocationUnsafe ? 'revocation_unsafe' : 'handle_error', error });
+    if (revocationUnsafe) return { ok: false, error: 'revocation-unsafe' };
     return { ok: false, error: (isAutomaticDocumentStatus(message) || isAutomaticObservation(message)) && contentSender(sender) ? 'retryable-failure' : 'request-failed' };
   }
 }
@@ -728,10 +790,30 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
   const respond = (value: unknown): void => {
     try { reply(value); } catch { /* Popup lifetime does not own the operation. */ }
   };
+  if (isBetaConsentGetRequest(message) && (popupSender(sender) || onboardingSender(sender))) {
+    void hasAcceptedBetaTelemetry().then((accepted) => {
+      betaConsentKnown = accepted;
+      respond({ ok: true, enabled: BETA_TELEMETRY_ENABLED, accepted, build: BETA_BUILD_ID });
+    });
+    return true;
+  }
+  if (isBetaConsentAcceptRequest(message) && (popupSender(sender) || onboardingSender(sender))) {
+    void acceptBetaTelemetryConsent().then(() => {
+      betaConsentKnown = true;
+      void sendBetaTelemetry('install_consent_accepted');
+      respond({ ok: true, accepted: true, build: BETA_BUILD_ID });
+    }).catch(() => respond({ ok: false, error: 'request-failed' }));
+    return true;
+  }
   // Schema and the existing exact popup sender boundary are checked on this turn.
   // Do not await readiness/tab lookup here: sendMessage propagates the click gesture
   // only into the listener's synchronous turn.
   if (isWorkerRequest(message) && popupSender(sender)) {
+    if (isTelemetryFeedbackOpenedRequest(message)) {
+      void sendBetaTelemetry('feedback_opened');
+      respond({ ok: true });
+      return true;
+    }
     const request = message as Record<string, unknown>;
     if (request.type === CLEARCHOICE_BROWSER_ACCESS_STATUS || request.type === CLEARCHOICE_BROWSER_ACCESS_REQUEST) {
       const capability = { origins: ['http://*/*', 'https://*/*'] };
@@ -837,6 +919,9 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
         () => finish({ ok: false, error: off ? 'revocation-unsafe' : 'request-failed' }));
       return true;
     }
+    if (request.type === CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION && !betaConsentKnown) {
+      respond({ ok: false, error: 'beta-consent-required' }); return true;
+    }
     if (request.type === CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION && (!readinessKnown || !grants.knownEnableEligible())) {
       respond({ ok: false, error: 'request-failed' }); return true;
     }
@@ -865,7 +950,14 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
         .catch(() => undefined);
       void (async () => {
         try {
-          if (!await permission) return { ok: false, error: 'permission-denied' };
+          if (!await permission) {
+            void sendBetaTelemetry('site_denied');
+            return { ok: false, error: 'permission-denied' };
+          }
+          if (!(await hasAcceptedBetaTelemetry())) {
+            betaConsentKnown = false;
+            return { ok: false, error: 'beta-consent-required' };
+          }
           await pendingRevokes.get(origin)?.decision;
           if (!current()) return { ok: false, error: 'operation-expired' };
           if (!await ensureReady()) return { ok: false, error: 'request-failed' };
@@ -885,7 +977,10 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
           };
           if (!await checkpoint()) return { ok: false, error: 'operation-expired' };
           return await enableSite(origin, tabId, checkpoint);
-        } catch { return { ok: false, error: 'request-failed' }; }
+        } catch (error) {
+          void sendBetaTelemetry('worker_error', { errorCode: 'site_enable_error', error });
+          return { ok: false, error: 'request-failed' };
+        }
         finally { if (enableOperations.get(tabId) === operation) cancelEnable(tabId); }
       })().then(respond);
       return true;

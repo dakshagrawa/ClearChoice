@@ -53,9 +53,9 @@ afterEach(() => {
 it('exports isolated beta telemetry configuration constants', () => {
   expect(BETA_TELEMETRY_ENABLED).toBe(true);
   expect(BETA_BUILD_ID).toBe('1.1.1-beta.5');
-  expect(BETA_SERVICE_ORIGIN).toBe('https://clearchoice-beta.INVALID_PLACEHOLDER');
-  expect(BETA_TELEMETRY_URL).toBe('https://clearchoice-beta.INVALID_PLACEHOLDER/api/telemetry');
-  expect(BETA_FEEDBACK_URL).toBe('https://clearchoice-beta.INVALID_PLACEHOLDER/feedback');
+  expect(BETA_SERVICE_ORIGIN).toBe('https://clearchoice-beta-service.daksh07.workers.dev');
+  expect(BETA_TELEMETRY_URL).toBe('https://clearchoice-beta-service.daksh07.workers.dev/api/telemetry');
+  expect(BETA_FEEDBACK_URL).toBe('https://clearchoice-beta-service.daksh07.workers.dev/feedback');
   expect(BETA_TELEMETRY_STORAGE_KEY).toBe('betaTelemetry');
 });
 

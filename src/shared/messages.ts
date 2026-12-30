@@ -199,14 +199,14 @@ export const CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION = 'CLEARCHOICE_SITE_ENABLE_
 export const CLEARCHOICE_SITE_ENABLE = 'CLEARCHOICE_SITE_ENABLE' as const;
 export const CLEARCHOICE_SITE_REVOKE = 'CLEARCHOICE_SITE_REVOKE' as const;
 export type SiteResponse = { ok: true; enabled: boolean; permitted: boolean }
-  | { ok: false; error: 'request-failed' | 'revocation-unsafe' | 'permission-denied' | 'operation-expired' };
+  | { ok: false; error: 'request-failed' | 'revocation-unsafe' | 'permission-denied' | 'operation-expired' | 'beta-consent-required' };
 
 export function isSiteResponse(value: unknown): value is SiteResponse {
   if (!isRecord(value)) return false;
   return (hasExactKeys(value, ['ok', 'enabled', 'permitted']) && value.ok === true
     && typeof value.enabled === 'boolean' && typeof value.permitted === 'boolean')
     || (hasExactKeys(value, ['ok', 'error']) && value.ok === false
-      && (value.error === 'request-failed' || value.error === 'revocation-unsafe' || value.error === 'permission-denied' || value.error === 'operation-expired'));
+      && (value.error === 'request-failed' || value.error === 'revocation-unsafe' || value.error === 'permission-denied' || value.error === 'operation-expired' || value.error === 'beta-consent-required'));
 }
 
 export interface AnalyzeRequest {
@@ -225,7 +225,7 @@ export type AnalyzeResponse =
   | { ok: true; version: 2; status: 'supported' | 'unsupported-context'; findingCount: number; savedCount: number; pageOnlyCount: number }
   | { ok: true; status: 'supported'; findingCount: number }
   | { ok: true; status: 'unsupported-context'; findingCount: 0 }
-  | { ok: false; error: 'restricted-page' | 'injection-failed' | 'request-failed' | 'local-file-unavailable' };
+  | { ok: false; error: 'restricted-page' | 'injection-failed' | 'request-failed' | 'local-file-unavailable' | 'beta-consent-required' };
 export type RestoreResponse = { ok: true } | { ok: false; error: 'request-failed' };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -267,7 +267,32 @@ export function isPolicyResponse(value: unknown): value is PolicyResponse {
     && value.type === CLEARCHOICE_POLICY_GET && value.version === 1 && isConsentPolicy(value.policy);
 }
 
+export const CLEARCHOICE_BETA_CONSENT_GET = 'CLEARCHOICE_BETA_CONSENT_GET' as const;
+export const CLEARCHOICE_BETA_CONSENT_ACCEPT = 'CLEARCHOICE_BETA_CONSENT_ACCEPT' as const;
+export const CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED = 'CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED' as const;
+export type BetaConsentGetRequest = { type: typeof CLEARCHOICE_BETA_CONSENT_GET; version: 1 };
+export type BetaConsentAcceptRequest = { type: typeof CLEARCHOICE_BETA_CONSENT_ACCEPT; version: 1 };
+export type TelemetryFeedbackOpenedRequest = { type: typeof CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED; version: 1 };
+export type BetaConsentGetResponse = { ok: true; enabled: boolean; accepted: boolean; build: string };
+export type BetaConsentAcceptResponse =
+  | { ok: true; accepted: true; build: string }
+  | { ok: false; error: 'request-failed' };
+export type TelemetryFeedbackOpenedResponse = { ok: true };
+export function isBetaConsentGetRequest(value: unknown): value is BetaConsentGetRequest {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version'])
+    && value.type === CLEARCHOICE_BETA_CONSENT_GET && value.version === 1;
+}
+export function isBetaConsentAcceptRequest(value: unknown): value is BetaConsentAcceptRequest {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version'])
+    && value.type === CLEARCHOICE_BETA_CONSENT_ACCEPT && value.version === 1;
+}
+export function isTelemetryFeedbackOpenedRequest(value: unknown): value is TelemetryFeedbackOpenedRequest {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version'])
+    && value.type === CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED && value.version === 1;
+}
+
 export function isWorkerRequest(value: unknown): boolean {
+  if (isBetaConsentGetRequest(value) || isBetaConsentAcceptRequest(value) || isTelemetryFeedbackOpenedRequest(value)) return true;
   if (isRecord(value) && value.version === 2) {
     if (hasExactKeys(value, ['type', 'version']) && value.type === CLEARCHOICE_ANALYZE) return true;
     if (hasExactKeys(value, ['type', 'version', 'nonce', 'batch']) && value.type === CLEARCHOICE_SUBMIT
@@ -304,7 +329,7 @@ export function isAnalyzeResponse(value: unknown): value is AnalyzeResponse {
   if (!isRecord(value)) return false;
   if (value.ok === false) {
     return Object.keys(value).length === 2
-      && (value.error === 'restricted-page' || value.error === 'injection-failed' || value.error === 'request-failed' || value.error === 'local-file-unavailable');
+      && (value.error === 'restricted-page' || value.error === 'injection-failed' || value.error === 'request-failed' || value.error === 'local-file-unavailable' || value.error === 'beta-consent-required');
   }
   if (value.ok !== true || Object.keys(value).length !== 3) return false;
   return (value.status === 'supported' && typeof value.findingCount === 'number' && Number.isInteger(value.findingCount) && value.findingCount >= 0)

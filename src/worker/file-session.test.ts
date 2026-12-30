@@ -4,6 +4,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 const event = () => { const listeners: Array<(...args: any[]) => any> = []; return { listeners, addListener: (fn: (...args: any[]) => any) => listeners.push(fn), fire: (...args: any[]) => listeners.forEach(fn => fn(...args)) }; };
 const connect = event(), messages = event(), updated = event(), activated = event(), removed = event(), permissionRemoved = event();
 const state: Record<string, unknown> = {}, session: Record<string, unknown> = {};
+const acceptedBetaTelemetry = () => ({
+ version: 1,
+ build: '1.1.1-beta.5',
+ accepted: true,
+ acceptedAt: '2026-12-30T05:00:00.000Z',
+ installId: '123e4567-e89b-42d3-a456-426614174000',
+});
+const fetchMock = vi.fn<typeof fetch>(async () => new Response('{"ok":true}', { status: 202 }));
 const get = vi.fn(async () => ({ ...state }));
 const set = vi.fn(async (value: object) => { Object.assign(state, value); });
 const allowed = vi.fn(async () => true);
@@ -16,7 +24,9 @@ const send = vi.fn(async (_id: number, message: { type: string; requestId: strin
  : message.type === 'CLEARCHOICE_FINDINGS_CHALLENGE' ? { type: 'CLEARCHOICE_FINDINGS_CHALLENGE_RESPONSE', version: 1, requestId: message.requestId, nonce: message.nonce } : { ok: true, requestId: message.requestId });
 const originalSend = send.getMockImplementation()!;
 const openPorts: Array<{ onDisconnect: ReturnType<typeof event> }> = [];
-async function boot() {
+async function boot(options: { seedBetaConsent?: boolean } = {}) {
+ if (options.seedBetaConsent !== false && !Object.hasOwn(state, 'betaTelemetry')) state.betaTelemetry = acceptedBetaTelemetry();
+ vi.stubGlobal('fetch', fetchMock);
  vi.stubGlobal('chrome', { runtime: { id: 'extension', onMessage: messages, onConnect: connect, sendMessage: vi.fn((message: unknown) => new Promise(resolve => messages.listeners[0](message, { id: 'extension', tab: { id: 42 }, frameId: 0, documentId: 'doc-A', url: 'file:///owned/synthetic.html' }, resolve))) }, extension: { isAllowedFileSchemeAccess: allowed }, tabs: { query, get: tabGet, sendMessage: send, onUpdated: updated, onActivated: activated, onRemoved: removed, onReplaced: event() }, action: { setBadgeText: vi.fn(async () => undefined) }, permissions: { contains: vi.fn(async () => false), onRemoved: permissionRemoved }, scripting: { executeScript: execute, getRegisteredContentScripts: vi.fn(async () => []), unregisterContentScripts: vi.fn(async () => undefined) }, storage: { local: { get, set, setAccessLevel: vi.fn(async () => undefined) }, session: { get: vi.fn(async () => session), set: vi.fn(async (value: object) => { Object.assign(session, value); }), remove: vi.fn(async () => undefined), setAccessLevel: vi.fn(async () => undefined) } } });
  await import('./index');
  await new Promise(resolve => messages.listeners[0]({ type: 'INVALID' }, {}, resolve));
@@ -27,7 +37,7 @@ function port(sender: object = { id: 'extension', url: 'chrome-extension://exten
  openPorts.push(p); connect.fire(p); return p;
 }
 async function prepare(p: ReturnType<typeof port>) { p.onMessage.fire({ type: 'FILE_PREPARE', version: 1 }); await vi.waitFor(() => expect(p.postMessage).toHaveBeenCalled()); return p.postMessage.mock.calls.at(-1)![0].intentId; }
-afterEach(async () => { window.dispatchEvent(new Event('pagehide')); document.body.replaceChildren(); vi.useRealTimers(); await new Promise(resolve=>setTimeout(resolve,0)); vi.restoreAllMocks(); delete (window as Window & {__clearchoiceContentListenerInstalled__?:true}).__clearchoiceContentListenerInstalled__; for (const p of openPorts.splice(0)) p.onDisconnect.fire(); vi.useRealTimers(); send.mockImplementation(originalSend); tabGet.mockResolvedValue({ id: 42, windowId: 1, url: 'file:///owned/synthetic.html' }); vi.resetModules(); vi.unstubAllGlobals(); vi.clearAllMocks(); for (const e of [connect, messages, updated, activated, removed, permissionRemoved]) e.listeners.length = 0; for (const k of Object.keys(state)) delete state[k]; for (const k of Object.keys(session)) delete session[k]; findings = []; allowed.mockResolvedValue(true); execute.mockResolvedValue([{ frameId: 0, documentId: 'doc-A', result: true }]); query.mockResolvedValue([{ id: 42, windowId: 1 }]); });
+afterEach(async () => { window.dispatchEvent(new Event('pagehide')); document.body.replaceChildren(); vi.useRealTimers(); await new Promise(resolve=>setTimeout(resolve,0)); vi.restoreAllMocks(); delete (window as Window & {__clearchoiceContentListenerInstalled__?:true}).__clearchoiceContentListenerInstalled__; for (const p of openPorts.splice(0)) p.onDisconnect.fire(); vi.useRealTimers(); fetchMock.mockReset().mockImplementation(async () => new Response('{"ok":true}', { status: 202 })); send.mockImplementation(originalSend); tabGet.mockResolvedValue({ id: 42, windowId: 1, url: 'file:///owned/synthetic.html' }); vi.resetModules(); vi.unstubAllGlobals(); vi.clearAllMocks(); for (const e of [connect, messages, updated, activated, removed, permissionRemoved]) e.listeners.length = 0; for (const k of Object.keys(state)) delete state[k]; for (const k of Object.keys(session)) delete session[k]; findings = []; allowed.mockResolvedValue(true); execute.mockResolvedValue([{ frameId: 0, documentId: 'doc-A', result: true }]); query.mockResolvedValue([{ id: 42, windowId: 1 }]); });
 it.each([0, 1])('real registered Port accepts %i screened findings without file persistence', async count => {
  await boot(); const before = structuredClone(state); findings = count ? [{ kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Recurring charge detected ($12 per month).' }] : [];
  const p = port(); const intentId = await prepare(p); expect(intentId).toMatch(/^[a-f0-9]{32}$/); expect(send).not.toHaveBeenCalled();
@@ -533,4 +543,44 @@ it.each([0,1,2,3])('v2 category real producer and source action file/%i', async 
  expect(state).toEqual(before); expect(session).toEqual(beforeSession); expect(set).not.toHaveBeenCalled();
  host.shadowRoot!.querySelector<HTMLButtonElement>('button')!.click(); expect(document.querySelectorAll('[data-clearchoice-source-outline]')).toHaveLength(0);
  window.dispatchEvent(new Event('pagehide')); delete (window as Window & {__clearchoiceContentListenerInstalled__?:true}).__clearchoiceContentListenerInstalled__; document.body.replaceChildren(); vi.restoreAllMocks();
+});
+
+it.each([
+ ['missing', undefined],
+ ['declined', { version: 1, build: '1.1.1-beta.5', accepted: false, installId: '123e4567-e89b-42d3-a456-426614174000' }],
+ ['wrong-build', { version: 1, build: '1.1.1-beta.4', accepted: true, acceptedAt: '2026-12-20T00:00:00.000Z', installId: '123e4567-e89b-42d3-a456-426614174000' }],
+ ['corrupt', { bad: true }],
+])('beta.5: FILE_PREPARE fails closed with zero fetch when consent is %s', async (_label, consent) => {
+ if (consent !== undefined) state.betaTelemetry = consent;
+ await boot({ seedBetaConsent: false });
+ const p = port();
+ p.onMessage.fire({ type: 'FILE_PREPARE', version: 1 });
+ await vi.waitFor(() => expect(p.postMessage).toHaveBeenCalledWith({ type: 'FILE_CLEAR', version: 1, status: 'unavailable' }));
+ expect(execute).not.toHaveBeenCalled();
+ expect(send).not.toHaveBeenCalled();
+ expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('beta.5: FILE_APPROVE fails closed if beta consent is revoked after prepare, and emits file_scan non-blockingly when accepted', async () => {
+ await boot();
+ const p1 = port();
+ const intent1 = await prepare(p1);
+ delete state.betaTelemetry;
+ p1.onMessage.fire({ type: 'FILE_APPROVE', version: 1, intentId: intent1 });
+ await vi.waitFor(() => expect(p1.postMessage).toHaveBeenLastCalledWith({ type: 'FILE_CLEAR', version: 1, status: 'unavailable' }));
+ expect(send).not.toHaveBeenCalled();
+ expect(fetchMock).not.toHaveBeenCalled();
+
+ state.betaTelemetry = acceptedBetaTelemetry();
+ findings = [{ kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Recurring charge detected ($12 per month).' }];
+ fetchMock.mockImplementationOnce(() => new Promise(() => undefined));
+ const p2 = port();
+ const intent2 = await prepare(p2);
+ p2.onMessage.fire({ type: 'FILE_APPROVE', version: 1, intentId: intent2 });
+ await vi.waitFor(() => expect(p2.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'FILE_RESULT', findingCount: 1 })));
+ await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+ const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+ expect(url).toBe('https://clearchoice-beta-service.daksh07.workers.dev/api/telemetry');
+ expect(init.credentials).toBe('omit');
+ expect(JSON.parse(String(init.body))).toMatchObject({ eventType: 'file_scan', findingCount: 1 });
 });
