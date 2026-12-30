@@ -145,6 +145,40 @@ test('serialized clean observer accepts the worker default current consent polic
   expect(await observer.compare(api)).toEqual(before);
 });
 
+test('serialized clean observer accepts valid betaTelemetry and rejects corrupt betaTelemetry', async () => {
+  const validConsent = {
+    version: 1,
+    build: '1.1.1-beta.5',
+    accepted: true,
+    acceptedAt: '2026-12-30T00:00:00.000Z',
+    installId: '11111111-1111-4111-8111-111111111111',
+  };
+  const state = { version: 1, reviewHistory: [], subscriptions: [], grantState: createDefaultConsentPolicy(), betaTelemetry: validConsent };
+  const observer = runInNewContext(`(() => {
+    const observe = ${observeCleanState.toString()};
+    const url = 'https://checkout-a.test:123/checkout/clean';
+    return { capture: api => observe(api, 'capture', url), compare: api => observe(api, 'compare', url) };
+  })()`);
+  const api = cleanApi(state);
+  const before = await observer.capture(api);
+  expect(before).toEqual({ storageValid: true, historyCount: 0, subscriptionCount: 0, unchanged: true, permissionCount: 0, scriptCount: 0, grantCount: 0, badgeBlank: true });
+  expect(await observer.compare(api)).toEqual(before);
+
+  for (const bad of [
+    null,
+    [],
+    {},
+    { ...validConsent, extra: true },
+    { ...validConsent, version: 2 },
+    { ...validConsent, build: 'bad build!' },
+    { ...validConsent, installId: 'not-a-uuid' },
+    { ...validConsent, accepted: false },
+    { ...validConsent, acceptedAt: 'not-a-date' },
+  ]) {
+    await expect(observer.capture(cleanApi({ ...state, betaTelemetry: bad }))).rejects.toThrow('clean storage schema');
+  }
+});
+
 test('clean observer rejects changed or malformed current consent policy before reading capability', async () => {
   const origin = 'https://checkout-a.test:123';
   for (const delta of [{ global: 'on' }, { global: 'off' }, { futureSites: 'approve' }, { generation: 2 },

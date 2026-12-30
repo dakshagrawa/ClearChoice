@@ -2767,6 +2767,7 @@ it('beta.5: restricts onboardingSender strictly to CONSENT_GET and CONSENT_ACCEP
     content,
     { ...onboarding, id: 'other' },
     { ...onboarding, frameId: 1 },
+    { ...onboarding, origin: 'https://evil.test' },
     { ...onboarding, url: `${onboarding.url}?fake` },
   ]) {
     expect(await dispatch({ type: 'CLEARCHOICE_BETA_CONSENT_GET', version: 1 }, sender as chrome.runtime.MessageSender))

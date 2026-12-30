@@ -333,6 +333,7 @@ function popupSender(sender: chrome.runtime.MessageSender): boolean {
 function onboardingSender(sender: chrome.runtime.MessageSender): boolean {
   return sender.id === chrome.runtime.id
     && (sender.tab === undefined ? sender.frameId === undefined || sender.frameId === 0 : sender.frameId === 0)
+    && (sender.origin === undefined || sender.origin === `chrome-extension://${chrome.runtime.id}`)
     && sender.url === `chrome-extension://${chrome.runtime.id}/onboarding/index.html`;
 }
 async function liveChallenge(tabId: number, documentId: string, requestId: string, checkpoint?: () => Promise<boolean>): Promise<boolean> {

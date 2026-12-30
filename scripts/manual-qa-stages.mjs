@@ -436,7 +436,28 @@ export async function observeCleanState(api, mode, targetUrl, host = globalThis)
       || (policy.version === 2 && exactKeys(policy, ['version', 'global', 'futureSites', 'generation', 'sites', 'grants'])
         && policy.global === 'unset' && policy.futureSites === 'ask' && policy.generation === 1
         && emptyRecord(policy.grants)));
-  const keys = ['version', 'dismissed', 'subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts', 'grantState'];
+  const isBetaTelemetryConsent = (value) => {
+    if (!record(value)) return false;
+    const requiredKeys = ['version', 'build', 'accepted', 'installId'];
+    const optionalKeys = ['acceptedAt'];
+    const ownKeys = Object.keys(value);
+    if (!requiredKeys.every((key) => Object.hasOwn(value, key))) return false;
+    if (!ownKeys.every((key) => requiredKeys.includes(key) || optionalKeys.includes(key))) return false;
+    if (value.version !== 1) return false;
+    if (typeof value.build !== 'string' || !/^[0-9A-Za-z._-]{1,64}$/.test(value.build)) return false;
+    if (typeof value.accepted !== 'boolean') return false;
+    if (typeof value.installId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.installId)) return false;
+    if (Object.hasOwn(value, 'acceptedAt')) {
+      if (!value.accepted || typeof value.acceptedAt !== 'string'
+        || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value.acceptedAt)
+        || Number.isNaN(Date.parse(value.acceptedAt))
+        || new Date(value.acceptedAt).toISOString() !== value.acceptedAt) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const keys = ['version', 'dismissed', 'subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts', 'grantState', 'betaTelemetry'];
   const valid = record(stored) && Object.keys(stored).every((key) => keys.includes(key))
     && (!has('dismissed') || typeof stored.dismissed === 'boolean')
     && (!has('version') || stored.version === 1)
@@ -456,7 +477,8 @@ export async function observeCleanState(api, mode, targetUrl, host = globalThis)
     && (!has('retentionPolicy') || [7, 30, 90, 'never'].includes(stored.retentionPolicy))
     && (has('version') ? has('subscriptions') && has('reviewHistory')
       : !['subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts'].some(has))
-    && (!has('grantState') || pristinePolicy(stored.grantState));
+    && (!has('grantState') || pristinePolicy(stored.grantState))
+    && (!has('betaTelemetry') || isBetaTelemetryConsent(stored.betaTelemetry));
   if (!valid) throw new Error('clean storage schema or empty-collection predicate failed');
   const permissions = await api.permissions.getAll();
   const scripts = await api.scripting.getRegisteredContentScripts();
