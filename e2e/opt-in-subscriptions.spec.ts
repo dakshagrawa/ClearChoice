@@ -7,7 +7,7 @@ import { PackagedRuntime } from './packaged-runtime';
 import { createHash } from 'node:crypto';
 import { isFindingHistory, type FindingRecord } from '../src/shared/models';
 import { authority, emptyAuthority, siteAuthority } from './consent-authority';
-import { grantSyntheticOrigins, openPageTab, openReviewTab, openSavedTab, openSettings } from './test-helpers';
+import { grantSyntheticOrigins, openPageTab, openReviewTab, openSavedTab, openSettings, seedBetaTelemetry } from './test-helpers';
 
 async function selectRetention(runtime: PackagedRuntime, popup: Awaited<ReturnType<PackagedRuntime['popup']>>, policy: string) {
   // Open the owning disclosure through its actual summary before interacting.
@@ -134,6 +134,7 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
   try {
     const before = await runtime.inventory();
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await grantSyntheticOrigins(runtime, [runtime.a]);
     expect((await runtime.permissions()).permissions.origins).toEqual([runtime.a+'/*']);
     expect((await runtime.permissions()).scripts).toEqual([]);
@@ -246,6 +247,7 @@ test('native packaged popup: real manual CRUD, help fallback, focus and Axe, ret
   try {
     const before = await runtime.inventory();
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     let popup = await runtime.popup();
     await openSavedTab(popup);
     await popup.click('[data-subscription-action="add"]');
@@ -297,6 +299,7 @@ test('no-host native openPopup Analyze honestly denies without activeTab (NOT hu
   try {
     const before = await runtime.inventory();
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     expect((await runtime.permissions()).permissions.origins).toEqual([]);
     expect((await runtime.permissions()).scripts).toEqual([]);
     expect((await runtime.storage()).grantState ?? emptyAuthority()).toEqual(emptyAuthority());
@@ -326,6 +329,7 @@ test('pre-granted packaged pruning of synthetic aged production finding preserve
   try {
     const before = await runtime.inventory();
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await grantSyntheticOrigins(runtime, [runtime.a]);
     let popup = await runtime.popup();
     await openPageTab(popup);
@@ -397,6 +401,7 @@ test('pre-granted packaged synthetic 500-record capacity rejects real distinct o
   try {
     const before = await runtime.inventory();
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await grantSyntheticOrigins(runtime, [runtime.a]);
     let popup = await runtime.popup();
     await openPageTab(popup);
@@ -505,6 +510,7 @@ test('pre-granted identical findings stay distinct; actual unsupported Analyze i
   try {
     const before = await runtime.inventory();
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await grantSyntheticOrigins(runtime, [runtime.a]);
     let popup = await runtime.popup();
     await openPageTab(popup);

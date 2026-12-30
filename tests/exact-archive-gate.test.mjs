@@ -18,10 +18,12 @@ function fixture(run) {
   for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=Test', '-c', 'user.email=test@invalid', 'commit', '-qm', 'test fixture']]) execFileSync('git', args, { cwd: root });
   const assets = resolve(dir, 'assets');
   mkdirSync(resolve(assets, 'popup'), { recursive: true });
+  mkdirSync(resolve(assets, 'onboarding'), { recursive: true });
   execFileSync(process.execPath, ['scripts/build-manifest.mjs', '--release', '--output', resolve(assets, 'manifest.json')], { cwd: root });
   writeFileSync(resolve(assets, 'content.js'), 'void 0;');
   writeFileSync(resolve(assets, 'worker.js'), 'void 0;');
   writeFileSync(resolve(assets, 'popup/index.html'), '<html>fixture</html>');
+  writeFileSync(resolve(assets, 'onboarding/index.html'), '<html>onboarding fixture</html>');
   const archive = artifacts.unpackedArchivePath(root);
   execFileSync('zip', ['-qr', archive, '.'], { cwd: assets });
   const expected = {

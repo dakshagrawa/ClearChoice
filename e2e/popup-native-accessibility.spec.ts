@@ -2,7 +2,7 @@ import { expect, test } from 'playwright/test';
 import { readFile } from 'node:fs/promises';
 import { Buffer } from 'node:buffer';
 import { PackagedRuntime } from './packaged-runtime';
-import { grantSyntheticOrigins, openAdvancedAccess, openPageTab, openReviewTab, openSavedTab, openSettings } from './test-helpers';
+import { grantSyntheticOrigins, openAdvancedAccess, openPageTab, openReviewTab, openSavedTab, openSettings, seedBetaTelemetry } from './test-helpers';
 
 type Popup = Awaited<ReturnType<PackagedRuntime['popup']>>;
 
@@ -303,6 +303,7 @@ for (const theme of ['light', 'dark'] as const) {
     const before = await runtime.inventory();
     try {
       await runtime.start({ pregrant: false });
+      await seedBetaTelemetry(runtime);
       await grantSyntheticOrigins(runtime, [runtime.a]);
       let popup = await runtime.popup();
       await popup.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });

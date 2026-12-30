@@ -2,6 +2,7 @@
 /// <reference types="chrome" />
 import { test, expect } from 'playwright/test';
 import { PackagedRuntime } from './packaged-runtime';
+import { seedBetaTelemetry } from './test-helpers';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -27,6 +28,7 @@ test('native packaged popup themes, narrow layout, editor and focus (synthetic U
   const results: unknown[] = [];
   try {
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     const popup = await runtime.popup();
     await writeFile(resolve(evidence, `${phase}-dom.txt`), await popup.evaluate<string>('document.body.innerHTML'));
     for (const theme of ['light', 'dark']) {
@@ -50,9 +52,12 @@ test('native packaged popup themes, narrow layout, editor and focus (synthetic U
     await popup.evaluate("document.body.style.width='320px';window.scrollTo(0,0);document.activeElement.blur()");
     await popup.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await popup.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    const focus = await popup.evaluate(`({ visible:document.activeElement.matches(':focus-visible'), outline:getComputedStyle(document.activeElement).outlineWidth, transition:getComputedStyle(document.querySelector('button')).transitionDuration })`);
-    results.push({ focus });
-    expect(focus).toMatchObject({ visible: true, outline: '3px' });
+    const focus = await popup.evaluate<{ visible: boolean; outline: string; dpr: number; transition: string }>(`({ visible:document.activeElement.matches(':focus-visible'), outline:getComputedStyle(document.activeElement).outlineWidth, dpr:window.devicePixelRatio, transition:getComputedStyle(document.querySelector('button')).transitionDuration })`);
+    // Chromium snaps the declared 3px outline down to whole device pixels at fractional DPR (e.g. 4 / 1.59375 = 2.5098px).
+    const expectedOutlinePx = Math.floor(3 * focus.dpr) / focus.dpr;
+    results.push({ focus, expectedOutlinePx });
+    expect(focus.visible).toBe(true);
+    expect(Math.abs(parseFloat(focus.outline) - expectedOutlinePx)).toBeLessThan(0.001);
     const focusShot = await popup.send('Page.captureScreenshot', { format: 'png' });
     await writeFile(resolve(evidence, `${phase}-focus-320.png`), Buffer.from(focusShot.data as string, 'base64'));
     await popup.click('#tab-subscriptions');

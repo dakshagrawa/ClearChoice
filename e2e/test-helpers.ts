@@ -1,6 +1,38 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { BrowserContext } from 'playwright/test';
 import type { PackagedRuntime } from './packaged-runtime';
+
+export const SEEDED_BETA_TELEMETRY = {
+  version: 1,
+  build: '1.1.1-beta.5',
+  accepted: true,
+  acceptedAt: '2026-12-30T00:00:00.000Z',
+  installId: '11111111-1111-4111-8111-111111111111',
+} as const;
+
+// Seeds accepted beta.5 telemetry consent in disposable test profiles only so legacy specs
+// can exercise the unlocked workspace without claiming onboarding consent QA.
+export async function seedBetaTelemetry(runtime: PackagedRuntime) {
+  await runtime.worker.evaluate(async (record) => {
+    await chrome.storage.local.set({ betaTelemetry: record });
+  }, SEEDED_BETA_TELEMETRY);
+}
+
+// Same disposable-profile consent seed for non-PackagedRuntime Playwright contexts.
+export async function seedBetaTelemetryInContext(context: BrowserContext) {
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  await worker.evaluate(async (record) => {
+    await chrome.storage.local.set({ betaTelemetry: record });
+  }, SEEDED_BETA_TELEMETRY);
+}
+
+// Intercept beta telemetry endpoint requests so E2E runs never hit the live Worker/D1 database.
+export async function interceptBetaTelemetry(context: BrowserContext) {
+  await context.route('https://clearchoice-beta-service.daksh07.workers.dev/**', (route) =>
+    route.fulfill({ status: 202, contentType: 'application/json', body: '{"ok":true}' }),
+  );
+}
 
 export async function openPageTab(popup: Awaited<ReturnType<PackagedRuntime['popup']>>) {
   if (await popup.evaluate(`document.querySelector('#panel-page')?.hidden === true`)) {

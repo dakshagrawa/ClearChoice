@@ -6,7 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PackagedRuntime } from './packaged-runtime';
 import { authority, siteAuthority } from './consent-authority';
-import { openPageTab } from './test-helpers';
+import { openPageTab, seedBetaTelemetry } from './test-helpers';
 
 test('ordinary HTTP auto analysis requires exact-origin app approval despite browser capability', async () => {
   test.setTimeout(90000);
@@ -14,6 +14,7 @@ test('ordinary HTTP auto analysis requires exact-origin app approval despite bro
   const servers: Server[] = [];
   try {
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     const origins: string[] = [];
     for (let index = 0; index < 2; index++) {
       const server = createServer((request, response) => {

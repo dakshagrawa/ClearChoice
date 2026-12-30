@@ -9,7 +9,7 @@ import { isFindingHistory, isSubscriptionCollection, MAX_REVIEW_HISTORY, type Fi
 import { LOCAL_STATE_VERSION, type LocalState } from '../src/shared/storage';
 import { semanticFingerprint } from '../src/shared/semantic-fingerprint';
 import { authority, emptyAuthority, siteAuthority } from './consent-authority';
-import { grantSyntheticOrigins, openPageTab, openReviewTab, openSavedTab, openSettings } from './test-helpers';
+import { grantSyntheticOrigins, openPageTab, openReviewTab, openSavedTab, openSettings, seedBetaTelemetry } from './test-helpers';
 
 // TEST-ONLY STORAGE FIXTURES: not organically collected history, elapsed-time,
 // quota failure, in-flight revocation, human toolbar or permission-consent QA.
@@ -72,6 +72,7 @@ test('TEST-ONLY STORAGE FIXTURE: Never and 90 retain aged records; 7 expires old
   try {
     const inventory = await runtime.inventory();
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     const old = await finding(runtime.a, 'aged', 40);
     const fresh = await finding(runtime.a, 'fresh', 1);
     const subscriptions: Subscription[] = [{ id: 's_fixture_confirmed', merchant: 'Local mock membership',
@@ -210,12 +211,13 @@ test('TEST-ONLY STORAGE FIXTURE: 500-record boundary rejects a real new mock sca
   try {
     const inventory = await runtime.inventory();
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await grantSyntheticOrigins(runtime, [runtime.a]);
     const history = await Promise.all(Array.from({ length: MAX_REVIEW_HISTORY }, (_, index) => finding(runtime.a, `fixture ${index + 1}`, 1)));
     expect(history).toHaveLength(500);
     expect(new Set(history.map(record => record.opaqueFingerprint)).size).toBe(500);
     const fingerprint = await semanticFingerprint({ kind: 'recurring-charge', reason: 'price-cadence',
-      screenedExcerpt: 'Your subscription renews automatically at $12.00 per month until canceled.' });
+      screenedExcerpt: 'Recurring charge detected ($12.00 per month).' });
     const id = `f_${createHash('sha256').update(JSON.stringify([runtime.a, fingerprint, 1])).digest('hex')}`;
     expect(history.some(record => record.opaqueFingerprint === fingerprint || record.id === id)).toBe(false);
     const seeded = await seedAndRestart(runtime, history);

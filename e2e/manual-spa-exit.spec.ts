@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { PackagedRuntime } from './packaged-runtime';
 import { mockCheckoutHtml } from '../scripts/manual-qa-fixtures.mjs';
-import { grantSyntheticOrigins, openPageTab } from './test-helpers';
+import { grantSyntheticOrigins, openPageTab, seedBetaTelemetry } from './test-helpers';
 
 // Exact human fixture; synthetic pregrant, NOT consent/QA attestation.
 // Set CLEARCHOICE_SPA_ARCHIVE to reproduce against extracted candidate ZIP bytes.
@@ -19,6 +19,7 @@ for (const manualReplacement of [false, true]) test(`built exact human identical
       runtime.extension = extracted;
     }
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await grantSyntheticOrigins(runtime, [runtime.a]);
     runtime.title = 'Mock checkout';
     // The JS fixture handles the exact 'identical' sentinel, but its default

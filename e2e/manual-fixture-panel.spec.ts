@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { PackagedRuntime } from './packaged-runtime';
 import { mockCheckoutHtml } from '../scripts/manual-qa-fixtures.mjs';
 import { observeMockPanelGeometry, reviewBrowserLaunchOptions, waitForPanel } from '../scripts/manual-active-tab-qa.mjs';
-import { grantSyntheticOrigins, openPageTab } from './test-helpers';
+import { grantSyntheticOrigins, openPageTab, seedBetaTelemetry } from './test-helpers';
 
 // Isolated, pre-granted reserved mock regression ONLY. Never human consent QA.
 test('actual manual dynamic fixture: native built Analyze renders reachable Dismiss (NOT human consent QA)', async () => {
@@ -11,6 +11,7 @@ test('actual manual dynamic fixture: native built Analyze renders reachable Dism
   const runtime = new PackagedRuntime();
   try {
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await grantSyntheticOrigins(runtime, [runtime.a]);
     runtime.title = 'Mock checkout';
     await runtime.context.route(runtime.a + '/checkout/**', async route => {
@@ -84,6 +85,7 @@ test('physical split-window: built native Analyze keeps Dismiss inside the human
   runtime.viewport = reviewBrowserLaunchOptions(runtime.extension).viewport;
   try {
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await grantSyntheticOrigins(runtime, [runtime.a]);
     runtime.title = 'Mock checkout';
     await runtime.context.route(runtime.a + '/checkout/dynamic-beta', route => route.fulfill({ status: 200, contentType: 'text/html', body: mockCheckoutHtml(true) }));

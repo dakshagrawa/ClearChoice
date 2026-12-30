@@ -5,14 +5,14 @@ import { resolve } from 'node:path';
 // Bundle only the production PURE validators, never call the mutating loader.
 // This does not build/repackage the reviewed extension or write any files.
 export async function storageValidatorSource() {
-  const result = await build({ stdin: { contents: `export { isFindingHistory, isSubscriptionCollection, isRetentionPolicy } from './src/shared/models.ts'; export { isGrantState } from './src/shared/storage.ts';`, resolveDir: resolve(import.meta.dirname, '..') }, bundle: true, write: false, format: 'iife', globalName: 'QaSchemas', platform: 'browser' });
+  const result = await build({ stdin: { contents: `export { isFindingHistory, isSubscriptionCollection, isRetentionPolicy } from './src/shared/models.ts'; export { isGrantState } from './src/shared/storage.ts'; export { isBetaTelemetryConsent } from './src/shared/beta-telemetry.ts';`, resolveDir: resolve(import.meta.dirname, '..') }, bundle: true, write: false, format: 'iife', globalName: 'QaSchemas', platform: 'browser' });
   return `(() => { ${result.outputFiles[0].text}; return (stored) => (${validateStorageReadback.toString()})(stored, QaSchemas); })()`;
 }
 
 export function validateStorageReadback(stored, schema) {
   const record = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
   const has = (key) => Object.hasOwn(stored, key);
-  const keys = ['version', 'dismissed', 'subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts', 'grantState'];
+  const keys = ['version', 'dismissed', 'subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts', 'grantState', 'betaTelemetry'];
   const receipts = (value) => Array.isArray(value) && value.length <= 500
     && value.every((item) => record(item) && Object.keys(item).length === 3
       && ['requestId', 'digest', 'outcome'].every((key) => Object.hasOwn(item, key))
@@ -30,6 +30,7 @@ export function validateStorageReadback(stored, schema) {
     || (has('retentionPolicy') && !schema.isRetentionPolicy(stored.retentionPolicy))
     || (has('receipts') && !receipts(stored.receipts))
     || (has('grantState') && !schema.isGrantState(stored.grantState))
+    || (has('betaTelemetry') && !schema.isBetaTelemetryConsent(stored.betaTelemetry))
     || (has('version') ? !has('subscriptions') || !has('reviewHistory')
       : ['subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts'].some(has))) {
     throw new Error('readback storage schema invalid');

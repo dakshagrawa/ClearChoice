@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PackagedRuntime } from './packaged-runtime';
 import { authority, emptyAuthority } from './consent-authority';
-import { openPageTab, openSettings } from './test-helpers';
+import { openPageTab, openSettings, seedBetaTelemetry } from './test-helpers';
 
 test('native explicit future-site policy enrolls unseen sites and preserves Off/exclusions across restart (synthetic Chrome capability, NOT consent QA)', async () => {
   test.setTimeout(120_000);
@@ -13,6 +13,7 @@ test('native explicit future-site policy enrolls unseen sites and preserves Off/
   const broad = ['http://*/*', 'https://*/*'];
   try {
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await runtime.context.close();
     runtime.sessions = [];
     // Synthetic browser capability only; application consent comes exclusively

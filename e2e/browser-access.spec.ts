@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PackagedRuntime } from './packaged-runtime';
 import { authority, emptyAuthority, siteAuthority } from './consent-authority';
-import { openPageTab } from './test-helpers';
+import { openPageTab, seedBetaTelemetry } from './test-helpers';
 
 test('synthetic broad browser capability stays separate from exact-site approval across popup reopen and revoke', async () => {
   test.setTimeout(90000);
@@ -13,6 +13,7 @@ test('synthetic broad browser capability stays separate from exact-site approval
   const broad = ['http://*/*', 'https://*/*'];
   try {
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await runtime.context.close();
     runtime.sessions = [];
     // Disposable isolated-profile capability fixture, NOT native/human consent.

@@ -2,7 +2,7 @@ import { expect, test } from 'playwright/test';
 import { PackagedRuntime } from './packaged-runtime';
 import { mockCheckoutHtml } from '../scripts/manual-qa-fixtures.mjs';
 import { captureIntegrityBaseline, integrityPassed, waitForPanel } from '../scripts/manual-active-tab-qa.mjs';
-import { grantSyntheticOrigins, openPageTab } from './test-helpers';
+import { grantSyntheticOrigins, openPageTab, seedBetaTelemetry } from './test-helpers';
 
 // Synthetic, isolated exact-candidate regression; never human consent/attestation.
 test('site A automatic positive integrity across native popup closure (NOT human consent QA)', async () => {
@@ -12,6 +12,7 @@ test('site A automatic positive integrity across native popup closure (NOT human
   runtime.viewport = null;
   try {
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await grantSyntheticOrigins(runtime, [runtime.a]);
     runtime.title = 'Mock checkout';
     await runtime.context.route(runtime.a + '/checkout/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: mockCheckoutHtml(new URL(route.request().url()).pathname === '/checkout/dynamic-beta') }));

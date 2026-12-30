@@ -559,6 +559,16 @@ export async function runSyntheticEvidence(candidate, template, { instruct, ackn
       args: [...launch.args, ...(!headless ? ['--ozone-platform=x11'] : [])] });
     await installReviewedExtension(context, candidate.extensionPath);
     const worker = await waitForReviewedExtensionWorker(context, candidate.extensionPath);
+    // Synthetic disposable profile only: unlock beta.5 consent gate before popup UI checks.
+    const betaTelemetry = await worker.evaluate(async () => {
+      const existing = (await chrome.storage.local.get('betaTelemetry')).betaTelemetry;
+      if (existing) return existing;
+      const manifest = chrome.runtime.getManifest();
+      const build = manifest.version_name || manifest.version;
+      const record = { version: 1, build, accepted: true, acceptedAt: new Date().toISOString(), installId: crypto.randomUUID() };
+      await chrome.storage.local.set({ betaTelemetry: record });
+      return record;
+    });
     popup = await syntheticNativePopup(context, worker, { headless });
     await waitForObservation(() => popup.evaluate(() => document.querySelector('[data-review-retention]')?.disabled === false));
     instruct('Synthetic candidate worker ready.');
@@ -573,7 +583,7 @@ export async function runSyntheticEvidence(candidate, template, { instruct, ackn
     });
     const subscriptions = history.map((item, index) => ({ id: `s_synthetic_${index}`, merchant: `QA Synthetic ${index}`,
       amount: '12.00', currency: 'USD', cadence: 'monthly', createdAt: item.firstSeen, updatedAt: item.latestSeen, sourceFindingId: item.id }));
-    const fixture = { version: 1, dismissed: false, reviewHistory: history, subscriptions, retentionPolicy: 'never', receipts: [], grantState: { version: 2, global: 'unset', futureSites: 'ask', generation: 1, sites: {}, grants: {} } };
+    const fixture = { version: 1, dismissed: false, reviewHistory: history, subscriptions, retentionPolicy: 'never', receipts: [], grantState: { version: 2, global: 'unset', futureSites: 'ask', generation: 1, sites: {}, grants: {} }, betaTelemetry };
     const seed = await worker.evaluate(`(async value => { const validate = ${validate}; const canonical = ${canonicalSnapshot.toString()}; validate(await chrome.storage.local.get(null)); validate(value); await chrome.storage.local.set(value); return canonical(await chrome.storage.local.get(null)) === canonical(value); })(${JSON.stringify(fixture)})`);
     if (!seed) throw new Error('synthetic fixture seed readback mismatch');
     await (await popup.locator('#tab-review').all())[0].click();

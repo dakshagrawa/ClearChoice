@@ -1,13 +1,14 @@
 import { expect, test } from 'playwright/test';
 import { readFile } from 'node:fs/promises';
 import { PackagedRuntime } from './packaged-runtime';
-import { grantSyntheticOrigins, openPageTab } from './test-helpers';
+import { grantSyntheticOrigins, openPageTab, seedBetaTelemetry } from './test-helpers';
 
 test('same-price distinct offers stay separate while linked warranty signals group into one offer card', async () => {
   test.setTimeout(60_000);
   const runtime = new PackagedRuntime();
   try {
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await grantSyntheticOrigins(runtime, [runtime.a]);
     const fixture = await readFile('fixtures/same-price-distinct-offers.html', 'utf8');
     await runtime.context.route(`${runtime.a}/checkout/same-price`, route =>

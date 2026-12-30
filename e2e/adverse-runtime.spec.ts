@@ -4,7 +4,7 @@ import { expect, test, type CDPSession } from 'playwright/test';
 import { readFile } from 'node:fs/promises';
 import { PackagedRuntime } from './packaged-runtime';
 import { siteAuthority } from './consent-authority';
-import { grantSyntheticOrigins, openPageTab } from './test-helpers';
+import { grantSyntheticOrigins, openPageTab, seedBetaTelemetry } from './test-helpers';
 
 // Only debugger scheduling and read-only lexical observations. No Chrome API,
 // authorization, message, response, application registry or receipt replacements.
@@ -106,6 +106,7 @@ test('packaged in-flight real challenge is vetoed by native-popup revoke before 
   try {
     const inventory = await runtime.inventory();
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await grantSyntheticOrigins(runtime, [runtime.a]);
     const popup = await enable(runtime);
     const enabled = await runtime.storage();
@@ -165,6 +166,7 @@ test('packaged real Chrome storage quota rejects atomic finding/receipt write an
   try {
     const inventory = await runtime.inventory();
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     await grantSyntheticOrigins(runtime, [runtime.a]);
     const popup = await enable(runtime);
     await popup.close();

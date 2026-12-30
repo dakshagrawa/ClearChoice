@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { chromium, expect, test, type BrowserContext } from 'playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { interceptBetaTelemetry, seedBetaTelemetryInContext } from './test-helpers';
 
 const repositoryRoot = resolve(process.cwd());
 const extensionPath = resolve(repositoryRoot, 'dist');
@@ -61,9 +62,17 @@ test('built extension path loads in Chromium with the Chrome numeric candidate m
   });
   try {
     const id = await extensionId(context);
+    await interceptBetaTelemetry(context);
+    const onboarding = await context.newPage();
+    await onboarding.goto(`chrome-extension://${id}/onboarding/index.html`);
+    const manifestVersion = await onboarding.evaluate(() => chrome.runtime.getManifest().version);
+    expect(manifestVersion).toMatch(/^\d+(?:\.\d+){0,3}$/);
+    await expect(onboarding.getByRole('heading', { name: 'Welcome to ClearChoice Beta' })).toBeVisible();
+    await expect(onboarding.getByRole('button', { name: 'Enable Beta Telemetry & Continue' })).toBeVisible();
     const popup = await context.newPage();
     await popup.goto(`chrome-extension://${id}/popup/index.html`);
-    await expect(popup.getByRole('button', { name: 'Analyze' })).toBeVisible();
+    await expect(popup.locator('[data-beta-consent-gate]')).toBeVisible();
+    await expect(popup.locator('[data-popup-workspace]')).toBeHidden();
   } finally {
     await closeExtension(context, userDataDir);
   }
@@ -118,6 +127,8 @@ test('packaged direct-popup tab denies untrusted policy access without an active
   });
   try {
     const id = await extensionId(context);
+    await interceptBetaTelemetry(context);
+    await seedBetaTelemetryInContext(context);
     const fixture = await context.newPage();
     await fixture.goto(origin);
     await fixture.evaluate(() => {
@@ -130,10 +141,15 @@ test('packaged direct-popup tab denies untrusted policy access without an active
     await fixture.bringToFront();
     await fixture.keyboard.press('Control+Shift+Y');
     await expect.poll(() => fixture.evaluate(() => window.__clearchoiceKeyEvents.includes('Y'))).toBe(true);
-    await expect(popup.getByRole('button', { name: 'Analyze this page' })).toBeVisible();
-    await expect(popup.getByRole('button', { name: 'Analyze this page' })).toBeDisabled();
+    // Even with accepted betaTelemetry in storage, an untrusted direct-popup tab
+    // must fail closed on both consent lookup and policy lookup.
+    await expect(popup.locator('[data-beta-consent-gate]')).toBeVisible();
+    await expect(popup.locator('[data-popup-workspace]')).toBeHidden();
+    await expect(popup.locator('[data-beta-consent-error]')).toContainText('Could not verify beta telemetry consent');
     await expect(fixture.locator('aside[data-clearchoice-panel]')).toHaveCount(0);
     await expect(popup.locator('[data-policy-status]')).toContainText('Analysis settings unavailable.');
+    const consentResponse = await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'CLEARCHOICE_BETA_CONSENT_GET', version: 1 }));
+    expect(consentResponse).toEqual({ ok: false, error: 'request-failed' });
     const policyResponse = await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'CLEARCHOICE_POLICY_GET', version: 1 }));
     expect(policyResponse).toEqual({ ok: false, error: 'request-failed' });
   } finally {
@@ -151,18 +167,23 @@ test('untrusted direct-popup tab retains accessible UI while analysis stays deni
   });
   try {
     const id = await extensionId(context);
+    await interceptBetaTelemetry(context);
+    await seedBetaTelemetryInContext(context);
     const popup = await context.newPage();
     await popup.goto(`chrome-extension://${id}/popup/index.html`);
 
     const results = await new AxeBuilder({ page: popup }).analyze();
     expect(results.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact ?? ''))).toEqual([]);
 
-    await expect(popup.getByRole('button', { name: 'Analyze this page' })).toBeVisible();
-    await expect(popup.getByRole('button', { name: 'Analyze this page' })).toBeDisabled();
-    await expect(popup.getByRole('button', { name: 'Restore dismissed findings' })).toBeVisible();
-    await expect(popup.getByRole('button', { name: 'Restore dismissed findings' })).toBeDisabled();
+    await expect(popup.locator('[data-beta-consent-gate]')).toBeVisible();
+    await expect(popup.locator('[data-popup-workspace]')).toBeHidden();
+    await expect(popup.getByRole('button', { name: 'Enable Beta Telemetry & Continue' })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'Read full details' })).toBeVisible();
+    await expect(popup.locator('[data-beta-consent-status]')).toContainText('ClearChoice remains locked until consent is saved.');
+    await expect(popup.locator('[data-beta-consent-error]')).toContainText('Could not verify beta telemetry consent');
+    await expect(popup.locator('[data-action="analyze"]')).toBeDisabled();
+    await expect(popup.locator('[data-action="restore"]')).toBeDisabled();
     await expect(popup.locator('[data-critical-status]')).toContainText('Analysis settings unavailable');
-    await expect(popup.getByRole('tab', { name: 'Settings' })).toBeVisible();
     // Native popup keyboard traversal is exercised in popup-native-accessibility.
     // An extension tab is intentionally not a trusted popup sender.
   } finally {

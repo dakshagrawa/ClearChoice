@@ -270,6 +270,17 @@ test('AUTOMATED ONLY: built native popup Chrome denial status disappears on clos
     const { installReviewedExtension } = await import('../scripts/manual-active-tab-qa.mjs');
     await installReviewedExtension(context, initial.extensionPath);
     const worker = await waitForReviewedExtensionWorker(context, initial.extensionPath);
+    await worker.evaluate(async () => {
+      await chrome.storage.local.set({
+        betaTelemetry: {
+          version: 1,
+          build: '1.1.1-beta.5',
+          accepted: true,
+          acceptedAt: '2026-12-30T00:00:00.000Z',
+          installId: '11111111-1111-4111-8111-111111111111',
+        },
+      });
+    });
     synthetic = await syntheticNativePopup(context, worker);
     await synthetic.evaluate(() => { setTimeout(() => window.close(), 0); return true; });
     await synthetic.close(); synthetic = undefined;
@@ -344,10 +355,12 @@ async function archiveFixture(run, { runtime = false } = {}) {
   for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=Test', '-c', 'user.email=test@invalid', 'commit', '-qm', 'fixture']]) execFileSync('git', args, { cwd: repo });
   const assets = resolve(dir, 'assets');
   mkdirSync(resolve(assets, 'popup'), { recursive: true });
+  mkdirSync(resolve(assets, 'onboarding'), { recursive: true });
   execFileSync(process.execPath, ['scripts/build-manifest.mjs', '--release', '--output', resolve(assets, 'manifest.json')], { cwd: repo });
   writeFileSync(resolve(assets, 'content.js'), 'void 0;');
   writeFileSync(resolve(assets, 'worker.js'), 'void 0;');
   writeFileSync(resolve(assets, 'popup/index.html'), '<html>fixture</html>');
+  writeFileSync(resolve(assets, 'onboarding/index.html'), '<html>onboarding fixture</html>');
   if (runtime) {
     symlinkSync(resolve('node_modules'), resolve(repo, 'node_modules'), 'dir');
     execFileSync('npm', ['run', 'build:assets'], { cwd: repo, stdio: 'pipe' });
