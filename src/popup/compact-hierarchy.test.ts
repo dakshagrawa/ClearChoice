@@ -1,10 +1,12 @@
 import { expect, it, vi } from 'vitest';
+import { BETA_BUILD_ID } from '../shared/beta-telemetry-config';
 import { createDefaultConsentPolicy } from '../shared/consent-policy';
 
 it('puts primary page controls in the first tab and exposes critical paused state', async () => {
   vi.resetModules(); document.body.innerHTML = '<div id="app"></div>';
   const policy = createDefaultConsentPolicy(); policy.global = 'off';
   vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async (m: {type: string}) => {
+    if (m.type === 'CLEARCHOICE_BETA_CONSENT_GET') return { ok: true, enabled: true, accepted: true, build: BETA_BUILD_ID };
     if (m.type === 'CLEARCHOICE_POLICY_GET') return { type: m.type, version: 1, policy };
     if (m.type === 'CLEARCHOICE_BROWSER_ACCESS_STATUS') return { permitted: false };
     if (m.type === 'CLEARCHOICE_SUBSCRIPTION_LIST') return { type: m.type, version: 1, subscriptions: [] };
@@ -34,6 +36,7 @@ it('puts primary page controls in the first tab and exposes critical paused stat
 it('exposes unknown policy and lets the user open the access remedy in Settings', async () => {
   vi.resetModules(); document.body.innerHTML = '<div id="app"></div>';
   const sendMessage = vi.fn(async (m: {type: string}) => {
+    if (m.type === 'CLEARCHOICE_BETA_CONSENT_GET') return { ok: true, enabled: true, accepted: true, build: BETA_BUILD_ID };
     if (m.type === 'CLEARCHOICE_POLICY_GET') return { ok: false, error: 'request-failed' };
     if (m.type === 'CLEARCHOICE_BROWSER_ACCESS_STATUS') return { permitted: null };
     if (m.type === 'CLEARCHOICE_BROWSER_ACCESS_REQUEST') return { permitted: false };
@@ -64,6 +67,7 @@ it('reports successful Analyze exactly and preserves a mounted manual editor', a
   const pending = new Promise(resolve => { resolveAnalyze = resolve; });
   const policy = createDefaultConsentPolicy(); policy.global = 'on';
   vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn((m: {type: string}) => {
+    if (m.type === 'CLEARCHOICE_BETA_CONSENT_GET') return Promise.resolve({ ok: true, enabled: true, accepted: true, build: BETA_BUILD_ID });
     if (m.type === 'CLEARCHOICE_POLICY_GET') return Promise.resolve({ type: m.type, version: 1, policy });
     if (m.type === 'CLEARCHOICE_BROWSER_ACCESS_STATUS') return Promise.resolve({ permitted: false });
     if (m.type === 'CLEARCHOICE_SITE_STATUS') return Promise.resolve({ ok: true, enabled: false, permitted: false });

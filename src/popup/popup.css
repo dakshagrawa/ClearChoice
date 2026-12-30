@@ -907,12 +907,47 @@ a {
   font-weight: 600;
 }
 
+.cc-workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+}
+
+.cc-consent-gate {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+}
+
 .cc-footer-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 8px 14px 12px;
   font-size: 0.78rem;
   color: var(--text-muted);
   border-top: 1px solid var(--divider);
   background: var(--bg);
+}
+
+.cc-footer-text {
+  flex: 1 1 190px;
+}
+
+.cc-footer-link {
+  min-height: 44px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: transparent;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .cc-empty {

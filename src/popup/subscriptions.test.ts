@@ -1,8 +1,25 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { BETA_BUILD_ID } from '../shared/beta-telemetry-config';
 import type { Subscription } from '../shared/models';
 
-async function install(global: 'unset' | 'off' = 'unset') {
-  const data: Record<string, unknown> = { version: 1, subscriptions: [], reviewHistory: [], receipts: [], retentionPolicy: 'never', grantState: { version: 2, global, futureSites: 'ask', generation: 1, sites: {}, grants: {} } };
+async function install(global: 'unset' | 'off' = 'unset', betaAccepted = false) {
+  const data: Record<string, unknown> = {
+    version: 1,
+    subscriptions: [],
+    reviewHistory: [],
+    receipts: [],
+    retentionPolicy: 'never',
+    grantState: { version: 2, global, futureSites: 'ask', generation: 1, sites: {}, grants: {} },
+    ...(betaAccepted ? {
+      betaTelemetry: {
+        version: 1,
+        build: BETA_BUILD_ID,
+        accepted: true,
+        acceptedAt: new Date().toISOString(),
+        installId: '11111111-1111-4111-8111-111111111111',
+      },
+    } : {}),
+  };
   const set = vi.fn(async (value: Record<string, unknown>) => { Object.assign(data, structuredClone(value)); });
   const get = vi.fn(async () => structuredClone(data));
   let listener: (message: unknown, sender: chrome.runtime.MessageSender, reply: (value: unknown) => void) => boolean;
@@ -48,7 +65,7 @@ function submit(root: HTMLElement) { root.querySelector('form')!.dispatchEvent(n
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ''; });
 it('keeps saved subscription create, edit and delete available in the real popup while Global Off', async () => {
-  const { data } = await install('off');
+  const { data } = await install('off', true);
   const timestamp = new Date().toISOString();
   data.reviewHistory = [{ id: 'f_off', origin: 'https://merchant.test', kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Monthly plan $10.00', opaqueFingerprint: 'a'.repeat(64), ordinal: 1, firstSeen: timestamp, latestSeen: timestamp, status: 'needs-review' }];
   document.body.innerHTML = '<div id="app"></div>';

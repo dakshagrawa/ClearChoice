@@ -1,11 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
+import { BETA_BUILD_ID, BETA_FEEDBACK_URL } from '../shared/beta-telemetry-config';
 import { createDefaultConsentPolicy } from '../shared/consent-policy';
 
 // Route read-only policy startup separately from legacy mutation/deferred handlers.
 function policyRoute(handler: (message: { type: string }) => unknown) {
   const policy = createDefaultConsentPolicy();
   return (message: { type: string; origin?: string }) => {
+    if (message.type === 'CLEARCHOICE_BETA_CONSENT_GET') {
+      return Promise.resolve({ ok: true, enabled: true, accepted: true, build: BETA_BUILD_ID });
+    }
     if (message.type === 'CLEARCHOICE_POLICY_GET') return Promise.resolve({ type: message.type, version: 1, policy: structuredClone(policy) });
     const result = handler(message);
     return Promise.resolve(result).then((value) => {
@@ -597,7 +601,7 @@ it('explains unsupported local HTML without generic reload advice or claiming Ch
 it('uses the exact zero and plural successful finding statuses', async () => {
   const zero = await renderPopup({ ok: true, version: 2, status: 'supported', findingCount: 0, savedCount: 0, pageOnlyCount: 0 });
   expect(zero.querySelector('[data-analysis-status]')?.textContent).toBe('No matching signals found. Not a safety guarantee. 0 saved · 0 page-only.');
-  expect(zero.querySelector('footer')?.textContent).toContain('English checkouts');
+  expect(zero.querySelector('footer')?.textContent).toContain('Beta build · Anonymous crash/usage telemetry · No page data sent');
 
   const plural = await renderPopup({ ok: true, version: 2, status: 'supported', findingCount: 2, savedCount: 2, pageOnlyCount: 0 });
   expect(plural.querySelector('[data-analysis-status]')?.textContent).toBe('2 possible signals found. 2 saved · 0 page-only.');
@@ -746,4 +750,238 @@ it('keeps Restore disabled during Analyze and exposes pending status without mov
   await vi.waitFor(() => expect(restore.disabled).toBe(false));
   expect(document.activeElement).toBe(summary);
   expect(app.querySelector('[data-analysis-status]')?.getAttribute('aria-busy')).toBe('false');
+});
+
+it('locks the popup behind the consent gate until accepted and unlocks on inline accept', async () => {
+  vi.resetModules();
+  document.body.innerHTML = '<div id="app"></div>';
+  let accepted = false;
+  const create = vi.fn().mockResolvedValue({});
+  const getURL = vi.fn((path: string) => `chrome-extension://extension/${path}`);
+  const sendMessage = vi.fn(async (message: { type: string }) => {
+    if (message.type === 'CLEARCHOICE_BETA_CONSENT_GET') {
+      return { ok: true, enabled: true, accepted, build: BETA_BUILD_ID };
+    }
+    if (message.type === 'CLEARCHOICE_BETA_CONSENT_ACCEPT') {
+      accepted = true;
+      return { ok: true, accepted: true, build: BETA_BUILD_ID };
+    }
+    if (message.type === 'CLEARCHOICE_POLICY_GET') {
+      return { type: message.type, version: 1, policy: createDefaultConsentPolicy() };
+    }
+    if (message.type === 'CLEARCHOICE_BROWSER_ACCESS_STATUS') return { permitted: false };
+    if (message.type === 'CLEARCHOICE_SUBSCRIPTION_LIST') return { type: message.type, version: 1, subscriptions: [] };
+    if (message.type === 'CLEARCHOICE_REVIEW_LIST') {
+      return { type: message.type, version: 1, offset: 0, total: 0, needsReviewCount: 0, findings: [], retentionPolicy: 30 };
+    }
+    return { ok: false, error: 'request-failed' };
+  });
+  vi.stubGlobal('chrome', {
+    runtime: { sendMessage, getURL },
+    tabs: { query: vi.fn().mockResolvedValue([]), create },
+  });
+  await import('./main');
+
+  const gate = document.querySelector<HTMLElement>('[data-beta-consent-gate]')!;
+  const workspace = document.querySelector<HTMLElement>('[data-popup-workspace]')!;
+  expect(gate).not.toBeNull();
+  expect(workspace).not.toBeNull();
+  await vi.waitFor(() => expect(document.querySelector<HTMLButtonElement>('[data-action="accept-beta-consent"]')!.disabled).toBe(false));
+  expect(gate.hidden).toBe(false);
+  expect(workspace.hidden).toBe(true);
+  expect(gate.textContent).toMatch(/beta/i);
+  expect(gate.textContent).toMatch(/no page data|never/i);
+
+  const analyze = document.querySelector<HTMLButtonElement>('[data-action="analyze"]')!;
+  expect(analyze.disabled).toBe(true);
+  analyze.click();
+  expect(sendMessage.mock.calls.some(([m]) => m.type === 'CLEARCHOICE_ANALYZE')).toBe(false);
+
+  document.querySelector<HTMLButtonElement>('[data-action="open-onboarding"]')!.click();
+  expect(getURL).toHaveBeenCalledWith('onboarding/index.html');
+  expect(create).toHaveBeenCalledWith({ url: 'chrome-extension://extension/onboarding/index.html' });
+
+  document.querySelector<HTMLButtonElement>('[data-action="accept-beta-consent"]')!.click();
+  await vi.waitFor(() => expect(gate.hidden).toBe(true));
+  expect(workspace.hidden).toBe(false);
+  expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_BETA_CONSENT_ACCEPT', version: 1 });
+  await vi.waitFor(() => expect(analyze.disabled).toBe(false));
+});
+
+it('fails closed behind the consent gate when consent GET or ACCEPT fails', async () => {
+  vi.resetModules();
+  document.body.innerHTML = '<div id="app"></div>';
+  const sendMessage = vi.fn(async (message: { type: string }) => {
+    if (message.type === 'CLEARCHOICE_BETA_CONSENT_GET') throw new Error('worker unavailable');
+    if (message.type === 'CLEARCHOICE_BETA_CONSENT_ACCEPT') return { ok: false, error: 'request-failed' };
+    if (message.type === 'CLEARCHOICE_POLICY_GET') {
+      return { type: message.type, version: 1, policy: createDefaultConsentPolicy() };
+    }
+    if (message.type === 'CLEARCHOICE_BROWSER_ACCESS_STATUS') return { permitted: false };
+    if (message.type === 'CLEARCHOICE_SUBSCRIPTION_LIST') return { type: message.type, version: 1, subscriptions: [] };
+    return { type: message.type, version: 1, offset: 0, total: 0, needsReviewCount: 0, findings: [], retentionPolicy: 30 };
+  });
+  vi.stubGlobal('chrome', {
+    runtime: { sendMessage, getURL: vi.fn((path: string) => `chrome-extension://extension/${path}`) },
+    tabs: { query: vi.fn().mockResolvedValue([]), create: vi.fn() },
+  });
+  await import('./main');
+
+  const gate = document.querySelector<HTMLElement>('[data-beta-consent-gate]')!;
+  const workspace = document.querySelector<HTMLElement>('[data-popup-workspace]')!;
+  const errorEl = document.querySelector<HTMLElement>('[data-beta-consent-error]')!;
+  await vi.waitFor(() => expect(errorEl.hidden).toBe(false));
+  expect(gate.hidden).toBe(false);
+  expect(workspace.hidden).toBe(true);
+
+  const acceptBtn = document.querySelector<HTMLButtonElement>('[data-action="accept-beta-consent"]')!;
+  expect(acceptBtn.disabled).toBe(false);
+  acceptBtn.click();
+  await vi.waitFor(() => expect(errorEl.textContent).toMatch(/could not save/i));
+  expect(gate.hidden).toBe(false);
+  expect(workspace.hidden).toBe(true);
+  expect(acceptBtn.disabled).toBe(false);
+});
+
+it('unlocks the popup immediately when beta telemetry is disabled in the build', async () => {
+  vi.resetModules();
+  document.body.innerHTML = '<div id="app"></div>';
+  const sendMessage = vi.fn(async (message: { type: string }) => {
+    if (message.type === 'CLEARCHOICE_BETA_CONSENT_GET') {
+      return { ok: true, enabled: false, accepted: false, build: BETA_BUILD_ID };
+    }
+    if (message.type === 'CLEARCHOICE_POLICY_GET') {
+      return { type: message.type, version: 1, policy: createDefaultConsentPolicy() };
+    }
+    if (message.type === 'CLEARCHOICE_BROWSER_ACCESS_STATUS') return { permitted: false };
+    if (message.type === 'CLEARCHOICE_SUBSCRIPTION_LIST') return { type: message.type, version: 1, subscriptions: [] };
+    return { type: message.type, version: 1, offset: 0, total: 0, needsReviewCount: 0, findings: [], retentionPolicy: 30 };
+  });
+  vi.stubGlobal('chrome', {
+    runtime: { sendMessage, getURL: vi.fn((path: string) => `chrome-extension://extension/${path}`) },
+    tabs: { query: vi.fn().mockResolvedValue([]), create: vi.fn() },
+  });
+  await import('./main');
+
+  await vi.waitFor(() => expect(document.querySelector<HTMLElement>('[data-beta-consent-gate]')!.hidden).toBe(true));
+  expect(document.querySelector<HTMLElement>('[data-popup-workspace]')!.hidden).toBe(false);
+});
+
+it('opens a sanitized feedback URL without tab origin or page text and records feedback opened', async () => {
+  vi.resetModules();
+  document.body.innerHTML = '<div id="app"></div>';
+  const create = vi.fn().mockResolvedValue({});
+  const policy = createDefaultConsentPolicy();
+  policy.global = 'on';
+  const sendMessage = vi.fn(async (message: { type: string }) => {
+    if (message.type === 'CLEARCHOICE_BETA_CONSENT_GET') {
+      return { ok: true, enabled: true, accepted: true, build: BETA_BUILD_ID };
+    }
+    if (message.type === 'CLEARCHOICE_POLICY_GET') {
+      return { type: message.type, version: 1, policy };
+    }
+    if (message.type === 'CLEARCHOICE_BROWSER_ACCESS_STATUS') return { permitted: false };
+    if (message.type === 'CLEARCHOICE_SITE_STATUS') return { ok: true, enabled: false, permitted: false };
+    if (message.type === 'CLEARCHOICE_SUBSCRIPTION_LIST') {
+      return {
+        type: message.type,
+        version: 1,
+        subscriptions: [{
+          id: 's_1',
+          merchant: 'PrivateMerchant',
+          amount: '19.99',
+          currency: 'USD',
+          cadence: 'monthly',
+          createdAt: '2026-09-29T00:00:00.000Z',
+          updatedAt: '2026-09-29T00:00:00.000Z',
+        }],
+      };
+    }
+    if (message.type === 'CLEARCHOICE_REVIEW_LIST') {
+      return {
+        type: message.type,
+        version: 1,
+        offset: 0,
+        total: 3,
+        needsReviewCount: 1,
+        findings: [1, 2, 3].map((n) => ({
+          id: `f_${n}`,
+          origin: 'https://secret-shop.test',
+          kind: 'recurring-charge',
+          reason: 'price-cadence',
+          screenedExcerpt: 'Recurring charge detected ($19.99 per month).',
+          firstSeen: '2026-09-29T00:00:00.000Z',
+          latestSeen: '2026-09-29T00:00:00.000Z',
+          status: n === 1 ? 'needs-review' : 'reviewed',
+        })),
+        retentionPolicy: 30,
+      };
+    }
+    return { ok: true };
+  });
+  vi.stubGlobal('chrome', {
+    runtime: { sendMessage, getURL: vi.fn((path: string) => `chrome-extension://extension/${path}`) },
+    tabs: {
+      query: vi.fn().mockResolvedValue([{ id: 42 }]),
+      get: vi.fn().mockResolvedValue({ id: 42, url: 'https://secret-checkout.test/cart?token=abc' }),
+      create,
+    },
+  });
+  await import('./main');
+
+  await vi.waitFor(() => {
+    expect(document.querySelectorAll('[data-subscription-list] > article.cc-item-card')).toHaveLength(1);
+    expect(document.querySelector('[data-review-status]')?.textContent).toContain('of 3 retained observations');
+  });
+  await vi.waitFor(() => expect(document.querySelector('[data-global-pill]')?.textContent).toBe('Active'));
+
+  const feedbackButtons = document.querySelectorAll<HTMLButtonElement>('[data-action="open-feedback"]');
+  expect(feedbackButtons.length).toBeGreaterThanOrEqual(2);
+  feedbackButtons[0].click();
+
+  expect(create).toHaveBeenCalledTimes(1);
+  const url = new URL(create.mock.calls[0][0].url as string);
+  expect(url.origin + url.pathname).toBe(BETA_FEEDBACK_URL);
+  expect(Array.from(url.searchParams.keys()).sort()).toEqual([
+    'chrome',
+    'globalPolicy',
+    'os',
+    'reviewCount',
+    'savedCount',
+    'v',
+  ]);
+  expect(url.searchParams.get('v')).toBe(BETA_BUILD_ID);
+  expect(url.searchParams.get('reviewCount')).toBe('3');
+  expect(url.searchParams.get('savedCount')).toBe('1');
+  expect(url.searchParams.get('globalPolicy')).toBe('on');
+  expect(url.toString()).not.toContain('secret-checkout');
+  expect(url.toString()).not.toContain('secret-shop');
+  expect(url.toString()).not.toContain('PrivateMerchant');
+  expect(url.toString()).not.toContain('19.99');
+  expect(sendMessage).toHaveBeenCalledWith({ type: 'CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED', version: 1 });
+});
+
+it('contains zero network APIs or external URL sinks across popup source files', () => {
+  const files = [
+    'src/popup/index.html',
+    'src/popup/main.ts',
+    'src/popup/popup.css',
+    'src/popup/feedback-link.ts',
+  ];
+  const forbidden = [
+    /\b(?:fetch|XMLHttpRequest|WebSocket)\b/,
+    /\bsendBeacon\s*\(/,
+    /\bnew\s+EventSource\s*\(/,
+    /\bnew\s+(?:Shared)?Worker\s*\(/,
+    /\bimport\s*\(/,
+    /(?:src|href|action|formaction|poster)\s*=\s*["']?\s*(?:https?:)?\/\//i,
+    /\burl\s*\(\s*["']?\s*(?:https?:)?\/\//i,
+    /location(?:\.href)?\s*=/i,
+  ];
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8');
+    for (const pattern of forbidden) {
+      expect(source, `${file} matched ${pattern}`).not.toMatch(pattern);
+    }
+  }
 });

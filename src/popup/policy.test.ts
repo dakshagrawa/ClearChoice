@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { BETA_BUILD_ID } from '../shared/beta-telemetry-config';
 import { createDefaultConsentPolicy } from '../shared/consent-policy';
 import type { ConsentPolicy } from '../shared/consent-policy';
 const reply = (policy: ConsentPolicy) => ({ type: 'CLEARCHOICE_POLICY_GET', version: 1, policy: structuredClone(policy) });
@@ -13,6 +14,7 @@ async function mount(global: ConsentPolicy['global'] = 'unset', decision?: 'excl
   let analysis: Promise<unknown> | undefined;
   let navigate!: (id: number, change: { url: string }) => void;
   const sendMessage = vi.fn(async (message: Record<string, unknown>) => {
+    if (message.type === 'CLEARCHOICE_BETA_CONSENT_GET') return { ok: true, enabled: true, accepted: true, build: BETA_BUILD_ID };
     if (message.type === 'CLEARCHOICE_POLICY_GET') {
       if (first) { first = false; if (initial) return initial; }
       return handler ? handler(message) : reply(policy);
@@ -153,6 +155,7 @@ async function mountIdentityProbe(options: { outage?: boolean; access?: boolean 
   if (options.query) query.mockReturnValueOnce(options.query);
   if (options.get) get.mockReturnValueOnce(options.get);
   const sendMessage = vi.fn(async (m: Record<string, unknown>) => {
+    if (m.type === 'CLEARCHOICE_BETA_CONSENT_GET') return { ok: true, enabled: true, accepted: true, build: BETA_BUILD_ID };
     if (m.type === 'CLEARCHOICE_POLICY_GET') return options.outage ? { ok: false, error: 'request-failed' } : reply(policy);
     if (m.type === 'CLEARCHOICE_POLICY_SET') { policy.global = m.global as 'off'; return reply(policy); }
     if (m.type === 'CLEARCHOICE_BROWSER_ACCESS_STATUS') return { permitted: true };

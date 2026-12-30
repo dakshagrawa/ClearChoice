@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { BETA_BUILD_ID } from '../shared/beta-telemetry-config';
 import { createDefaultConsentPolicy } from '../shared/consent-policy';
 
 function deferred<T>() {
@@ -23,6 +24,7 @@ async function mount(initiallyPermitted = false) {
   const policy = createDefaultConsentPolicy();
   const sendMessage = vi.fn((message: { type: string }) => {
     switch (message.type) {
+      case 'CLEARCHOICE_BETA_CONSENT_GET': return Promise.resolve({ ok: true, enabled: true, accepted: true, build: BETA_BUILD_ID });
       case 'CLEARCHOICE_POLICY_GET': return Promise.resolve({ type: message.type, version: 1, policy: structuredClone(policy) });
       case 'CLEARCHOICE_BROWSER_ACCESS_STATUS': return Promise.resolve({ permitted: false });
       case 'CLEARCHOICE_BROWSER_ACCESS_REQUEST': return access.promise;

@@ -1,6 +1,8 @@
 import { mountReview } from './review';
 import { mountFileAnalysis } from './file-session';
 import { mountSubscriptions } from './subscriptions';
+import { buildFeedbackUrl, parseFeedbackClientInfo } from './feedback-link';
+import { BETA_BUILD_ID } from '../shared/beta-telemetry-config';
 import { CLEARCHOICE_MARK_SVG } from '../shared/brand';
 import type { AnalyzeResponse, SiteResponse, PolicyRequest } from '../shared/messages';
 import {
@@ -14,6 +16,9 @@ import {
   CLEARCHOICE_SITE_ENABLE,
   CLEARCHOICE_POLICY_GET,
   CLEARCHOICE_POLICY_SET,
+  CLEARCHOICE_BETA_CONSENT_GET,
+  CLEARCHOICE_BETA_CONSENT_ACCEPT,
+  CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED,
   POPUP_SESSION_PORT,
   isLiveAnalyzeResponse,
   isRestoreResponse,
@@ -51,6 +56,25 @@ app.innerHTML = `
       <span class="cc-global-pill" data-global-pill data-state="unset">Checking…</span>
     </header>
 
+    <section class="cc-consent-gate" data-beta-consent-gate aria-labelledby="beta-consent-heading">
+      <div class="cc-card">
+        <h2 id="beta-consent-heading">Beta telemetry required</h2>
+        <p class="cc-callout">
+          Anonymous crash and aggregate usage telemetry is required for this beta build (<span data-beta-build></span>) only. It will be removed or made optional before public release.
+        </p>
+        <p class="cc-muted">
+          No page data sent — ClearChoice never sends website URLs, domains, page text, prices, saved subscriptions, or personal or payment info.
+        </p>
+        <p class="cc-callout cc-callout-error" data-beta-consent-error role="alert" hidden></p>
+        <div class="cc-actions-stack">
+          <button type="button" class="cc-btn-primary cc-btn-full" data-action="accept-beta-consent" disabled>Enable Beta Telemetry &amp; Continue</button>
+          <button type="button" class="cc-btn-ghost cc-btn-full" data-action="open-onboarding">Read full details</button>
+        </div>
+        <p class="cc-muted" data-beta-consent-status role="status" aria-live="polite">Checking setup status…</p>
+      </div>
+    </section>
+
+    <div class="cc-workspace" data-popup-workspace hidden>
     <div class="cc-tabs" role="tablist" aria-label="ClearChoice views">
       <button type="button" class="cc-tab" role="tab" id="tab-page" aria-controls="panel-page" aria-selected="true" data-tab="page">This page</button>
       <button type="button" class="cc-tab" role="tab" id="tab-review" aria-controls="panel-review" aria-selected="false" tabindex="-1" data-tab="review">Review <span class="cc-tab-badge" data-review-badge hidden>0</span></button>
@@ -156,11 +180,20 @@ app.innerHTML = `
             </div>
           </details>
         </section>
+        <section class="cc-card" aria-label="Beta feedback">
+          <h2>Beta feedback</h2>
+          <p class="cc-muted">Report a bug or share feedback in a new tab. Only build version, coarse OS, Chrome version, local counts, and policy state are attached — never website URLs or page text.</p>
+          <div class="cc-btn-row">
+            <button type="button" data-action="open-feedback" class="cc-btn-ghost">Send feedback / Report bug</button>
+          </div>
+        </section>
       </div>
     </main>
+    </div>
 
     <footer class="cc-footer-scope">
-      Local only · No accounts or uploads · English checkouts
+      <span class="cc-footer-text">Beta build · Anonymous crash/usage telemetry · No page data sent</span>
+      <button type="button" class="cc-footer-link" data-action="open-feedback">Send feedback</button>
     </footer>
   </div>
 `;
@@ -224,7 +257,8 @@ const review = mountReview(
   subscriptions.invalidateSuggestion,
   {
     retentionRoot,
-    onCountsChange(needsReviewCount) {
+    onCountsChange(needsReviewCount, total) {
+      latestReviewCount = total;
       reviewBadge.hidden = needsReviewCount === 0;
       reviewBadge.textContent = String(needsReviewCount);
       reviewNudge.hidden = needsReviewCount === 0;
@@ -232,6 +266,15 @@ const review = mountReview(
     },
   },
 );
+
+const consentGate = app.querySelector<HTMLElement>('[data-beta-consent-gate]')!;
+const workspace = app.querySelector<HTMLElement>('[data-popup-workspace]')!;
+const acceptConsentButton = app.querySelector<HTMLButtonElement>('[data-action="accept-beta-consent"]')!;
+const openOnboardingButton = app.querySelector<HTMLButtonElement>('[data-action="open-onboarding"]')!;
+const consentStatus = app.querySelector<HTMLElement>('[data-beta-consent-status]')!;
+const consentError = app.querySelector<HTMLElement>('[data-beta-consent-error]')!;
+const feedbackButtons = Array.from(app.querySelectorAll<HTMLButtonElement>('[data-action="open-feedback"]'));
+app.querySelector<HTMLElement>('[data-beta-build]')!.textContent = BETA_BUILD_ID;
 
 const analyzeButton = app.querySelector<HTMLButtonElement>('[data-action="analyze"]')!;
 const restoreButton = app.querySelector<HTMLButtonElement>('[data-action="restore"]')!;
@@ -256,6 +299,9 @@ const secondarySettings = app.querySelector<HTMLDetailsElement>('[data-secondary
 
 const fileAnalysis = mountFileAnalysis(app.querySelector<HTMLElement>('[data-file-mount]')!, () => analysisAllowed());
 
+let betaConsentAllowed = false;
+let betaConsentBusy = false;
+let latestReviewCount = 0;
 let site: { id: number; origin: string } | undefined;
 let targetResolved = false;
 let knownFile = false;
@@ -279,7 +325,129 @@ function excluded(): boolean {
   return decision === 'exclude' || decision === 'legacy-blocked';
 }
 function analysisAllowed(): boolean {
-  return targetResolved && policyKnown && !policyBusy && policy?.global !== 'off' && !excluded();
+  return betaConsentAllowed && targetResolved && policyKnown && !policyBusy && policy?.global !== 'off' && !excluded();
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function unlockBetaConsent(focusTab: boolean): void {
+  betaConsentAllowed = true;
+  consentError.textContent = '';
+  consentError.hidden = true;
+  consentGate.hidden = true;
+  workspace.hidden = false;
+  controls();
+  if (focusTab) tabButtons[0]?.focus();
+}
+
+async function readBetaConsent(): Promise<void> {
+  try {
+    const response: unknown = await chrome.runtime.sendMessage({
+      type: CLEARCHOICE_BETA_CONSENT_GET,
+      version: 1,
+    });
+    if (!app!.isConnected) return;
+    if (
+      !isPlainRecord(response)
+      || response.ok !== true
+      || typeof response.enabled !== 'boolean'
+      || typeof response.accepted !== 'boolean'
+      || typeof response.build !== 'string'
+    ) {
+      throw new Error('Invalid consent response');
+    }
+    if (!response.enabled || (response.accepted && response.build === BETA_BUILD_ID)) {
+      unlockBetaConsent(false);
+      return;
+    }
+    consentError.textContent = '';
+    consentError.hidden = true;
+    acceptConsentButton.disabled = false;
+    consentStatus.textContent = 'Enable beta telemetry to unlock ClearChoice for this build.';
+  } catch {
+    if (!app!.isConnected) return;
+    acceptConsentButton.disabled = false;
+    consentStatus.textContent = 'ClearChoice remains locked until consent is saved.';
+    consentError.textContent = 'Could not verify beta telemetry consent. Try again or read full details.';
+    consentError.hidden = false;
+  }
+}
+
+acceptConsentButton.addEventListener('click', () => {
+  if (betaConsentBusy || acceptConsentButton.disabled || !app!.isConnected) return;
+  betaConsentBusy = true;
+  consentError.textContent = '';
+  consentError.hidden = true;
+  acceptConsentButton.disabled = true;
+  acceptConsentButton.setAttribute('aria-busy', 'true');
+  consentStatus.textContent = 'Saving your preference…';
+  void (async () => {
+    try {
+      const response: unknown = await chrome.runtime.sendMessage({
+        type: CLEARCHOICE_BETA_CONSENT_ACCEPT,
+        version: 1,
+      });
+      if (!app!.isConnected) return;
+      if (
+        !isPlainRecord(response)
+        || response.ok !== true
+        || response.accepted !== true
+        || response.build !== BETA_BUILD_ID
+      ) {
+        throw new Error('Consent accept rejected');
+      }
+      unlockBetaConsent(true);
+    } catch {
+      if (!app!.isConnected) return;
+      acceptConsentButton.disabled = false;
+      consentStatus.textContent = 'ClearChoice remains locked until consent is saved.';
+      consentError.textContent = 'Could not save your consent choice. Please try again.';
+      consentError.hidden = false;
+    } finally {
+      betaConsentBusy = false;
+      acceptConsentButton.setAttribute('aria-busy', 'false');
+    }
+  })();
+});
+
+openOnboardingButton.addEventListener('click', () => {
+  try {
+    const url = chrome.runtime.getURL('onboarding/index.html');
+    void Promise.resolve(chrome.tabs?.create?.({ url })).catch(() => undefined);
+  } catch { /* Non-fatal if tabs API is unavailable. */ }
+});
+
+function openFeedback(): void {
+  const client = parseFeedbackClientInfo(
+    typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string'
+      ? navigator.userAgent
+      : '',
+  );
+  const url = buildFeedbackUrl({
+    version: BETA_BUILD_ID,
+    os: client.os,
+    chrome: client.chrome,
+    reviewCount: latestReviewCount,
+    savedCount: subscriptionsRoot.querySelectorAll('[data-subscription-list] > article.cc-item-card').length,
+    globalPolicy: policyKnown && policy ? policy.global : 'unknown',
+  });
+  try {
+    void Promise.resolve(chrome.tabs?.create?.({ url })).catch(() => undefined);
+  } catch { /* Non-fatal if tabs API is unavailable. */ }
+  try {
+    void Promise.resolve(
+      chrome.runtime.sendMessage({
+        type: CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED,
+        version: 1,
+      }),
+    ).catch(() => undefined);
+  } catch { /* Non-fatal if worker is unavailable. */ }
+}
+
+for (const feedbackButton of feedbackButtons) {
+  feedbackButton.addEventListener('click', openFeedback);
 }
 
 function renderPolicy(): void {
@@ -497,7 +665,7 @@ function controls(): void {
   siteToggle.setAttribute('aria-checked', String(effectiveOn));
   switchLabel.textContent = busy ? 'Saving…' : effectiveOn ? 'On' : 'Off';
 
-  const canEnable = !busy && !policyBusy && policyKnown && policy?.global !== 'off' && !!site && !workerUnavailable && (!enabled || excluded());
+  const canEnable = betaConsentAllowed && !busy && !policyBusy && policyKnown && policy?.global !== 'off' && !!site && !workerUnavailable && (!enabled || excluded());
   const canDisable = !busy && !policyBusy && !!site && (policyKnown || permitted) && !(excluded() && !enabled && !permitted);
 
   enableButton.disabled = !canEnable;
@@ -542,6 +710,7 @@ chrome.tabs.onUpdated?.addListener((tabId, change) => {
 chrome.tabs.onRemoved?.addListener((tabId) => { if (initialTabId === tabId || (!targetResolved && initialTabId === undefined)) invalidateSite(); });
 
 controls();
+void readBetaConsent();
 void readPolicy();
 
 void (async () => {

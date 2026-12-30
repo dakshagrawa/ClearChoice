@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { BETA_BUILD_ID } from '../shared/beta-telemetry-config';
 import { mountFileAnalysis } from './file-session';
 afterEach(() => { document.body.replaceChildren(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 it('starts only on Analyze, approves fresh ready once, and accepts only matching screened result', () => {
@@ -20,6 +21,7 @@ it('uses the main Analyze click as the only file analysis approval', async () =>
  vi.resetModules(); document.body.innerHTML = '<div id="app"></div>';
  const port = { postMessage: vi.fn(), disconnect: vi.fn(), onMessage: { addListener: vi.fn() }, onDisconnect: { addListener: vi.fn() } };
  const sendMessage = vi.fn(async (message: { type: string }) => {
+  if (message.type === 'CLEARCHOICE_BETA_CONSENT_GET') return { ok: true, enabled: true, accepted: true, build: BETA_BUILD_ID };
   if (message.type === 'CLEARCHOICE_POLICY_GET') return { type: message.type, version: 1, policy: { version: 2, global: 'unset', futureSites: 'ask', generation: 1, sites: {}, grants: {} } };
   if (message.type === 'CLEARCHOICE_SUBSCRIPTION_LIST') return { type: message.type, version: 1, subscriptions: [] };
   if (message.type === 'CLEARCHOICE_REVIEW_LIST') return { type: message.type, version: 1, offset: 0, total: 0, needsReviewCount: 0, retentionPolicy: 30, findings: [] };
