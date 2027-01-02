@@ -128,7 +128,8 @@ export async function observeChoiceSize(group: Element): Promise<ChoiceSizeObser
       const range = doc.createRange();
       range.selectNodeContents(textNodes[0]);
       const textRects = Array.from(range.getClientRects());
-      if (!textRects.length || textRects.some(r => r.width <= 0 || r.height <= 0 || r.left < rect.left || r.right > rect.right || r.top < rect.top || r.bottom > rect.bottom)) return null;
+      const eps = win.devicePixelRatio > 1 ? 1 / win.devicePixelRatio : 0;
+      if (!textRects.length || textRects.some(r => r.width <= 0 || r.height <= 0 || r.left < rect.left - eps || r.right > rect.right + eps || r.top < rect.top - eps || r.bottom > rect.bottom + eps)) return null;
       const dx = Math.min(1, rect.width / 4), dy = Math.min(1, rect.height / 4);
       const points = [[(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2], [rect.left + dx, rect.top + dy], [rect.right - dx, rect.top + dy], [rect.left + dx, rect.bottom - dy], [rect.right - dx, rect.bottom - dy]];
       if (points.some(([x, y]) => { const hit = hitOutsidePanel(doc, x, y); return !hit || !(hit === label || label.contains(hit)); })) return null;

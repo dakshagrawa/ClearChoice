@@ -1,5 +1,5 @@
 import { liveTitles, liveReasons } from './observations';
-import type { FileFinding } from '../shared/messages';
+import { FILE_CARD_ALIVE_PORT, type FileFinding } from '../shared/messages';
 import { CLEARCHOICE_MARK_SVG, extractSummaryCue } from '../shared/brand';
 import { registerOwnedPanel } from '../core/owned-panel';
 import { hasSensitiveSourceEvidence } from '../core/sensitive';
@@ -221,5 +221,29 @@ export function renderFileCard(
     if (!host.isConnected && owned === host) removeFileCard();
   });
   observer.observe(document.documentElement, { childList: true });
-  cleanup = () => { observer.disconnect(); onCleanup?.(); };
+  let alivePort: chrome.runtime.Port | undefined;
+  let closingAlivePort = false;
+  const onAliveDisconnect = () => {
+    if (closingAlivePort) return;
+    if (owned === host) removeFileCard();
+  };
+  try {
+    if (typeof chrome !== 'undefined' && typeof chrome.runtime?.connect === 'function') {
+      alivePort = chrome.runtime.connect({ name: FILE_CARD_ALIVE_PORT });
+      alivePort.onDisconnect?.addListener(onAliveDisconnect);
+    }
+  } catch {
+    alivePort = undefined;
+  }
+  cleanup = () => {
+    observer.disconnect();
+    if (alivePort) {
+      closingAlivePort = true;
+      alivePort.onDisconnect?.removeListener?.(onAliveDisconnect);
+      const port = alivePort;
+      alivePort = undefined;
+      try { port.disconnect?.(); } catch { /* ignore */ }
+    }
+    onCleanup?.();
+  };
 }

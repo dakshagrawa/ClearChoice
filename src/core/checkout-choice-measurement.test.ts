@@ -65,3 +65,35 @@ describe('native radio ownership', () => {
     } finally { vi.restoreAllMocks(); delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint; document.body.innerHTML = ''; }
   });
 });
+
+describe('fractional DPR text-rect rounding', () => {
+  it.each([0.5, 0.9])('handles 1-device-pixel rounding slack at 1.59375x DPR (overflow=%s)', async overflow => {
+    const originalDpr = window.devicePixelRatio;
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.59375 });
+    document.body.innerHTML = '<form><fieldset><legend>Choose</legend><label id="large"><input type="radio" name="choice">Premium</label><label id="small"><input type="radio" name="choice">Standard</label></fieldset></form>';
+    const box = (el: Element) => ({ left: 10, top: el.id === 'large' ? 50 : 100, right: el.id === 'large' ? 220 : 110, bottom: el.id === 'large' ? 94 : 144, width: el.id === 'large' ? 210 : 100, height: 44 });
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(() => ({ display: 'block', visibility: 'visible', opacity: '1', transform: 'none', translate: 'none', rotate: 'none', scale: 'none', perspective: 'none', clipPath: 'none', clip: 'auto', filter: 'none', maskImage: 'none', borderRadius: '0px', overflowX: 'visible', overflowY: 'visible', contentVisibility: 'visible', fontSize: '16px', color: 'rgb(0, 0, 0)', textShadow: 'none', content: 'none', getPropertyValue: (name: string) => name === '-webkit-text-fill-color' ? 'rgb(0, 0, 0)' : '0px' }) as CSSStyleDeclaration);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function(this: Element) { return box(this) as DOMRect; });
+    vi.spyOn(document, 'createRange').mockImplementation(() => {
+      let label: Element;
+      return {
+        selectNodeContents(node: Node) { label = node.parentElement!; },
+        getClientRects() {
+          const b = box(label);
+          return [{ ...b, right: b.right + overflow }];
+        },
+      } as unknown as Range;
+    });
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: (_x: number, y: number) => document.querySelector(y < 97 ? '#large' : '#small') });
+    try {
+      const observation = await observeChoiceSize(document.querySelector('fieldset')!);
+      if (overflow <= 1 / 1.59375) expect(observation?.category).toBe('visible-choice-imbalance');
+      else expect(observation).toBeNull();
+    } finally {
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: originalDpr });
+      vi.restoreAllMocks();
+      delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+      document.body.innerHTML = '';
+    }
+  });
+});

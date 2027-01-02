@@ -56,3 +56,40 @@ it('renders deadline duration cue pills and normalizes mismatched (kind, reason)
   expect(articles[1].querySelector('.evidence')?.textContent).toBe('Recurring charge detected.');
   expect(root.textContent).not.toContain('Preselected paid option detected ($5).');
 });
+
+it('removes the local file card automatically when its alive port disconnects', () => {
+  const listeners: (() => void)[] = [];
+  const disconnect = vi.fn();
+  const connect = vi.fn(() => ({
+    onDisconnect: {
+      addListener: (fn: () => void) => { listeners.push(fn); },
+      removeListener: (fn: () => void) => {
+        const idx = listeners.indexOf(fn);
+        if (idx >= 0) listeners.splice(idx, 1);
+      },
+    },
+    disconnect,
+  }));
+  const previousChrome = (globalThis as { chrome?: unknown }).chrome;
+  (globalThis as { chrome?: unknown }).chrome = { runtime: { connect } };
+  const onCleanup = vi.fn();
+  try {
+    renderFileCard(
+      [{ kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Recurring charge detected ($12 per month).' }],
+      'supported',
+      () => undefined,
+      undefined,
+      onCleanup,
+    );
+    expect(connect).toHaveBeenCalledWith({ name: 'CLEARCHOICE_FILE_CARD_ALIVE_V1' });
+    expect(document.querySelector('[data-clearchoice-panel]')).not.toBeNull();
+    expect(listeners).toHaveLength(1);
+    listeners[0]();
+    expect(document.querySelector('[data-clearchoice-panel]')).toBeNull();
+    expect(onCleanup).toHaveBeenCalledTimes(1);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  } finally {
+    if (previousChrome === undefined) delete (globalThis as { chrome?: unknown }).chrome;
+    else (globalThis as { chrome?: unknown }).chrome = previousChrome;
+  }
+});

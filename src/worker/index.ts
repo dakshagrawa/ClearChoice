@@ -29,7 +29,7 @@ import { createWorkerStore, NonRetryableFindingError, ScanAuthorizationError } f
 import { createGrantManager } from './grants';
 import { createTabBadges } from './badge';
 
-import { FILE_SESSION_PORT, POPUP_SESSION_PORT, CLEARCHOICE_FILE_EXTRACT, CLEARCHOICE_FILE_PUBLISH, CLEARCHOICE_FILE_CLEAR, CLEARCHOICE_FILE_CLEAR_ALL, isFilePortRequest, isFileExtraction, isFileInvalidation, isFileAdmission, isFileValidation } from '../shared/messages';
+import { FILE_SESSION_PORT, POPUP_SESSION_PORT, FILE_CARD_ALIVE_PORT, CLEARCHOICE_FILE_EXTRACT, CLEARCHOICE_FILE_PUBLISH, CLEARCHOICE_FILE_CLEAR, CLEARCHOICE_FILE_CLEAR_ALL, isFilePortRequest, isFileExtraction, isFileInvalidation, isFileAdmission, isFileValidation } from '../shared/messages';
 import type { FilePortResponse, FilePortResponseV2 } from '../shared/messages';
 
 // Module-private, popup-owned authority. No URL, origin, filename, storage or receipt.
@@ -137,6 +137,11 @@ async function approveFile(owner: FileOwner): Promise<void> {
   void sendBetaTelemetry('file_scan', { findingCount: Math.min(100, Math.max(0, findings.length)) });
 }
 chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === FILE_CARD_ALIVE_PORT) {
+    if (port.sender?.id !== chrome.runtime.id) { port.disconnect(); return; }
+    // Silent lifetime channel: no messages processed and no storage writes.
+    return;
+  }
   if (port.name === POPUP_SESSION_PORT) {
     if (!port.sender || !popupSender(port.sender)) { port.disconnect(); return; }
     // Read-only keepalive: warm readiness on connect and ping without mutating grants or storage.
