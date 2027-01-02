@@ -135,7 +135,7 @@ test.each([true, false])('fresh extracted runtime (headless=%s) executes isolate
     // Test callbacks are synthetic, NOT human evidence or a saved marker.
     selectPolicy: async popup => {
       originalPopup = popup;
-      await popup.evaluate(() => document.querySelector('[data-review-retention]').closest('details').querySelector('summary').click());
+      await popup.evaluate(() => document.querySelector('#tab-settings').click());
       expect(await popup.evaluate(() => {
         const select = document.querySelector('[data-review-retention]');
         return select.checkVisibility() && !select.disabled && select.value === 'never';
@@ -186,9 +186,9 @@ test('AUTOMATED ONLY: real headful native popup without Playwright Page supports
     // Synthetic DOM in a REAL native extension target exercises the exact
     // production boolean readers, without seeding the human profile or storage.
     await synthetic.evaluate(() => {
-      document.body.innerHTML = '<main><p role="status">No matching signals found on this page.</p></main><p data-site-status>Access denied for https://checkout-b.test:123; detection remains off.</p><section aria-label="Subscriptions"><p role="status">Editor closed; no additional save requested.</p><div data-subscription-list></div><div data-subscription-editor></div></section>';
+      document.body.innerHTML = '<main><p role="status">No matching signals in inspected content. This is not a safety guarantee.</p></main><p data-site-status>Access denied for https://checkout-b.test:123; detection remains off.</p><section aria-label="Subscriptions"><p role="status">Editor closed; no additional save requested.</p><div data-subscription-list></div><div data-subscription-editor></div></section>';
     });
-    await waitForNativePopup(context, url, () => document.querySelector('main > p[role="status"]')?.textContent === 'No matching signals found on this page.', undefined, { timeoutMs: 1000 });
+    await waitForNativePopup(context, url, () => document.querySelector('main > p[role="status"]')?.textContent === 'No matching signals in inspected content. This is not a safety guarantee.', undefined, { timeoutMs: 1000 });
     expect(await readNativePopup(context, url, expected => document.querySelector('[data-site-status]')?.textContent === expected, 'Access denied for https://checkout-b.test:123; detection remains off.')).toBe(true);
     await synthetic.evaluate(() => { document.querySelector('[data-site-status]').textContent = 'Detection enabled for https://checkout-a.test:123; supported English checkout detection is enabled, not a completed scan.'; });
     expect(await readNativePopup(context, url, expected => document.querySelector('[data-site-status]')?.textContent === expected, 'Detection enabled for https://checkout-a.test:123; supported English checkout detection is enabled, not a completed scan.')).toBe(true);
@@ -270,6 +270,17 @@ test('AUTOMATED ONLY: built native popup Chrome denial status disappears on clos
     const { installReviewedExtension } = await import('../scripts/manual-active-tab-qa.mjs');
     await installReviewedExtension(context, initial.extensionPath);
     const worker = await waitForReviewedExtensionWorker(context, initial.extensionPath);
+    await worker.evaluate(async () => {
+      await chrome.storage.local.set({
+        betaTelemetry: {
+          version: 1,
+          build: '1.1.1-beta.6',
+          accepted: true,
+          acceptedAt: '2026-12-30T00:00:00.000Z',
+          installId: '11111111-1111-4111-8111-111111111111',
+        },
+      });
+    });
     synthetic = await syntheticNativePopup(context, worker);
     await synthetic.evaluate(() => { setTimeout(() => window.close(), 0); return true; });
     await synthetic.close(); synthetic = undefined;
@@ -284,16 +295,20 @@ test('AUTOMATED ONLY: built native popup Chrome denial status disappears on clos
       await chrome.action.openPopup({ windowId: windows[0].id });
     });
     const url = new URL('/popup/index.html', worker.url()).href;
-    await waitForNativePopup(context, url, () => document.querySelector('[data-action="site-enable"]')?.disabled === false, undefined, { timeoutMs: 5000 });
+    await waitForNativePopup(context, url, () => document.querySelector('[data-action="site-toggle"]')?.disabled === false, undefined, { timeoutMs: 5000 });
     popup = await passiveNativePopup(context, url);
-    await popup.evaluate(() => document.querySelector('[data-action="site-enable"]').focus());
+    expect(await popup.evaluate(() => {
+      const button = document.querySelector('[data-action="site-toggle"]');
+      button.focus();
+      return document.activeElement === button && button.getClientRects().length > 0;
+    })).toBe(true);
     const focused = execFileSync('xdotool', ['getwindowfocus'], { encoding: 'utf8' }).trim();
     expect(execFileSync('xdotool', ['getwindowname', focused], { encoding: 'utf8' })).toContain(title);
     // Actual trusted OS input and Chrome prompt cancellation, but automated only.
     execFileSync('xdotool', ['key', '--window', focused, 'Return'], { timeout: 5000 });
-    await waitForNativePopup(context, url, expected => document.querySelector('[data-site-status]')?.textContent === expected, `Requesting access to ${origin}…`, { timeoutMs: 5000 });
+    await waitForNativePopup(context, url, expected => document.querySelector('[data-site-status]')?.textContent === expected, 'Waiting for Chrome permission prompt…', { timeoutMs: 5000 });
     execFileSync('xdotool', ['key', 'Escape'], { timeout: 5000 });
-    const denied = `Access denied for ${origin}; detection remains off.`;
+    const denied = 'Permission denied. Detection remains off — you can turn it On anytime.';
     await waitForNativePopup(context, url, expected => document.querySelector('[data-site-status]')?.textContent === expected, denied, { timeoutMs: 5000 });
     expect(await worker.evaluate(async origin => ({ permitted: await chrome.permissions.contains({ origins: [origin + '/*'] }), scripts: (await chrome.scripting.getRegisteredContentScripts()).length }), origin)).toEqual({ permitted: false, scripts: 0 });
     let denialStage = false;
@@ -340,10 +355,12 @@ async function archiveFixture(run, { runtime = false } = {}) {
   for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=Test', '-c', 'user.email=test@invalid', 'commit', '-qm', 'fixture']]) execFileSync('git', args, { cwd: repo });
   const assets = resolve(dir, 'assets');
   mkdirSync(resolve(assets, 'popup'), { recursive: true });
+  mkdirSync(resolve(assets, 'onboarding'), { recursive: true });
   execFileSync(process.execPath, ['scripts/build-manifest.mjs', '--release', '--output', resolve(assets, 'manifest.json')], { cwd: repo });
   writeFileSync(resolve(assets, 'content.js'), 'void 0;');
   writeFileSync(resolve(assets, 'worker.js'), 'void 0;');
   writeFileSync(resolve(assets, 'popup/index.html'), '<html>fixture</html>');
+  writeFileSync(resolve(assets, 'onboarding/index.html'), '<html>onboarding fixture</html>');
   if (runtime) {
     symlinkSync(resolve('node_modules'), resolve(repo, 'node_modules'), 'dir');
     execFileSync('npm', ['run', 'build:assets'], { cwd: repo, stdio: 'pipe' });
@@ -372,6 +389,9 @@ test('clean baseline observes a real extension worker using read-only browser AP
     const worker = await waitForReviewedExtensionWorker(browser, initial.extensionPath);
     expect(worker.url()).toBe(await reviewedWorkerUrl(initial.extensionPath));
     expect(await worker.evaluate(() => globalThis.chrome.runtime.getManifest().permissions)).toEqual(['activeTab', 'scripting', 'storage']);
+    // Startup initialization is asynchronous; exercise initialized authority, not
+    // a racing pristine snapshot that can hide a stale clean-stage schema.
+    await expect.poll(() => worker.evaluate(async () => (await chrome.storage.local.get('grantState')).grantState?.version)).toBe(2);
     const summary = await worker.evaluate(`(${observeCleanState.toString()})(chrome, 'capture', 'https://checkout-a.test:123/checkout/clean')`);
     expect(summary).toEqual({ storageValid: true, historyCount: 0, subscriptionCount: 0, unchanged: true, permissionCount: 0, scriptCount: 0, grantCount: 0, badgeBlank: true });
     const validator = await storageValidatorSource();
@@ -863,7 +883,7 @@ test('identical fixture stays form-free and its human buttons mutate and exit/re
   const { build } = await import('esbuild');
   const { runInNewContext } = await import('node:vm');
   const bundle = await build({ entryPoints: ['src/core/context.ts'], bundle: true, write: false, format: 'iife', globalName: 'QaContext' });
-  const classify = runInNewContext(`${bundle.outputFiles[0].text}; QaContext.classifyCheckoutContext`, { window: dom.window, document: doc, NodeFilter: dom.window.NodeFilter });
+  const classify = runInNewContext(`${bundle.outputFiles[0].text}; QaContext.classifyCheckoutContext`, { window: dom.window, document: doc, Node: dom.window.Node, NodeFilter: dom.window.NodeFilter });
   expect(classify(doc.body)).toBe('supported');
   doc.querySelector('#spa-exit').click(); expect(dom.window.location.pathname).toBe('/information');
   expect(classify(doc.body)).toBe('unsupported');

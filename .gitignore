@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 dist/
 playwright-report/
 test-results/
@@ -8,3 +8,4 @@ test-results/
 .release-manifest.json
 .clearchoice/
 active-tab-qa.json
+qa/recognition/work-evidence.json

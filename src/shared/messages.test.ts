@@ -1,4 +1,20 @@
 import * as messages from './messages';
+
+it('accepts exact browser capability controls without app consent fields', () => {
+  for (const type of ['CLEARCHOICE_BROWSER_ACCESS_STATUS', 'CLEARCHOICE_BROWSER_ACCESS_REQUEST']) {
+    expect(messages.isWorkerRequest({ type })).toBe(true);
+    for (const extra of [{ origin: 'https://a.test' }, { enabled: true }, { permitted: true }, { version: 1 }])
+      expect(messages.isWorkerRequest({ type, ...extra })).toBe(false);
+    expect(messages.isContentRequest({ type })).toBe(false);
+  }
+  const guard = (messages as unknown as Record<string, (value: unknown) => boolean>).isBrowserAccessResponse;
+  expect(guard).toBeTypeOf('function');
+  for (const permitted of [true, false, null]) {
+    expect(guard({ permitted })).toBe(true);
+    expect(guard({ permitted, enabled: true })).toBe(false);
+  }
+  expect(guard({ permitted: 'yes' })).toBe(false);
+});
 import { resolveCancellationGuide } from './guide-catalog';
 
 it('accepts exact id-only help requests and revalidates all help metadata', () => {
@@ -50,7 +66,12 @@ import { expect, it } from 'vitest';
 import { CLEARCHOICE_ANALYZE, CLEARCHOICE_RESTORE, isAnalyzeResponse, isContentRequest, isRestoreResponse, isFindingsBatchRequest, isFindingsChallenge, isReviewListResponse, isWorkerRequest, isSiteResponse } from './messages';
 import { toFindingDto } from './finding-dto';
 import type { Finding } from '../core/types';
-import type { AnalyzeRequest, AnalyzeResponse, RestoreResponse } from './messages';
+
+it('accepts a data-free local-file unavailable status but rejects path-bearing response fields', () => {
+  expect(isAnalyzeResponse({ ok: false, error: 'local-file-unavailable' })).toBe(true);
+  expect(isAnalyzeResponse({ ok: false, error: 'local-file-unavailable', url: 'file:///private/mock-checkout.html' })).toBe(false);
+});
+import type { AnalyzeResponse, RestoreResponse } from './messages';
 import { isFindingsChallengeResponse } from './messages';
 
 it.each(['supported-zero', 'unsupported-context', 'unavailable-overflow'])('accepts privacy-minimal versioned document status %s only', (value) => {
@@ -92,10 +113,13 @@ it('requires exact worker control, dismissal, and challenged batch shapes', () =
   expect(isWorkerRequest({ type: 'CLEARCHOICE_SUBMIT', nonce: 'nonce1', batch: { type: 'CLEARCHOICE_FINDINGS_BATCH', version: 1, requestId: 'req1', findings: [] }, selector: '#private' })).toBe(false);
 });
 
-it('accepts only canonical HTTPS origin site controls and exact site responses', () => {
+it('accepts only canonical HTTP(S) origin site controls and exact site responses', () => {
   for (const type of ['CLEARCHOICE_SITE_STATUS', 'CLEARCHOICE_SITE_ENABLE', 'CLEARCHOICE_SITE_REVOKE']) {
-    expect(isWorkerRequest({ type, origin: 'https://a.test' })).toBe(true);
-    for (const origin of ['http://a.test', 'https://a.test/path', 'https://a.test/', 'https://a.test?x=1'])
+    for (const origin of ['https://a.test', 'http://ordinary.test:8080', 'http://localhost:8080', 'http://127.0.0.1:8080', 'http://[::1]:8080', 'https://xn--bcher-kva.example', 'https://intranet']) {
+      expect(isWorkerRequest({ type, origin })).toBe(true);
+      expect(isWorkerRequest({ type: 'CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION', origin, tabId: 42 })).toBe(true);
+    }
+    for (const origin of ['file:///checkout', 'https://a.test/path', 'https://a.test/', 'https://a.test?x=1'])
       expect(isWorkerRequest({ type, origin })).toBe(false);
     expect(isWorkerRequest({ type, origin: 'https://a.test', pageTitle: 'private' })).toBe(false);
   }
@@ -116,10 +140,11 @@ it('accepts only the exact disable control shape in content, not worker requests
 });
 
 it('defines popup-safe successful analysis messages with status and count only', () => {
-  const request: AnalyzeRequest = { type: CLEARCHOICE_ANALYZE };
+  const request = { type: CLEARCHOICE_ANALYZE } as const;
   const response: AnalyzeResponse = { ok: true, status: 'supported', findingCount: 1 };
 
   expect(request.type).toBe('CLEARCHOICE_ANALYZE');
+  expect(isWorkerRequest(request)).toBe(true);
   expect(isAnalyzeResponse(response)).toBe(true);
   expect(Object.keys(response)).toEqual(['ok', 'status', 'findingCount']);
 });
@@ -131,7 +156,8 @@ it('accepts the zero-count unsupported context response and rejects page data', 
 });
 
 it('accepts only exact inbound Analyze and Restore requests', () => {
-  expect(isContentRequest({ type: CLEARCHOICE_ANALYZE })).toBe(true);
+  expect(isContentRequest({ type: CLEARCHOICE_ANALYZE })).toBe(false);
+  expect(isContentRequest({ type: CLEARCHOICE_ANALYZE, requestId: 'req1', nonce: 'nonce1' })).toBe(true);
   expect(isContentRequest({ type: CLEARCHOICE_RESTORE })).toBe(true);
   expect(isContentRequest({ type: CLEARCHOICE_ANALYZE, pageTitle: 'private' })).toBe(false);
   expect(isContentRequest({ type: CLEARCHOICE_RESTORE, checkoutHtml: '<form>' })).toBe(false);
@@ -160,6 +186,28 @@ const raw: Finding = {
   title: 'Page title', explanation: 'explanation', evidence: '$10 per month', selector: '#private',
 };
 const dto = toFindingDto(raw, 'req-1', 1, 'a'.repeat(64))!;
+
+it('routes only exact bounded v2 screened batches through existing manual/automatic envelopes', () => {
+  const candidate = { version: 2, requestId: 'req-1', kind: dto.kind,
+    reason: dto.reason, screenedExcerpt: 'Recurring charge detected ($10 per month).' };
+  const batch = { type: 'CLEARCHOICE_FINDINGS_BATCH', version: 2, requestId: 'req-1', findings: [candidate] };
+  expect(isFindingsBatchRequest(batch)).toBe(true);
+  expect(isWorkerRequest({ type: 'CLEARCHOICE_SUBMIT', nonce: 'nonce-1', batch })).toBe(true);
+  const auto = { type: 'CLEARCHOICE_AUTO_SUBMIT', version: 1, generation: 1, batch };
+  expect(isWorkerRequest(auto)).toBe(true);
+  expect(isWorkerRequest({ ...auto, version: 2 })).toBe(false);
+  expect(isWorkerRequest(batch)).toBe(false); // No unauthenticated hashing/persistence endpoint.
+  expect(isFindingsBatchRequest({ ...batch, findings: Array.from({ length: 100 }, () => candidate) })).toBe(true);
+  for (const changed of [{ version: 0 }, { version: 3 }, { version: '2' }, { url: '/checkout' },
+    { requestId: 'different' }, { findings: [candidate, dto] },
+    { findings: [{ ...candidate, version: 1 }] }, { findings: [{ ...candidate, ordinal: 1 }] },
+    { findings: [{ ...candidate, opaqueFingerprint: 'a'.repeat(64) }] },
+    { findings: [{ ...candidate, screenedExcerpt: '/checkout' }] },
+    { findings: Array.from({ length: 101 }, () => candidate) }]) {
+    expect(isFindingsBatchRequest({ ...batch, ...changed })).toBe(false);
+    expect(isWorkerRequest({ ...auto, batch: { ...batch, ...changed } })).toBe(false);
+  }
+});
 
 it('validates a versioned exact-key batch without allowing page data in serialized transport', () => {
   const batch = { type: 'CLEARCHOICE_FINDINGS_BATCH', version: 1, requestId: 'req-1', findings: [dto] };
@@ -221,8 +269,27 @@ it('validates the exact worker-owned permission schema and honest operation erro
   expect(messages.isWorkerRequest(request)).toBe(true);
   for (const change of [{ tabId: undefined }, { tabId: -1 }, { tabId: Infinity }, { tabId: 1.5 }, { tabId: '42' }, { origin: 'https://merchant.test/path' }, { origin: 'https://Merchant.test' }, { windowId: 1 }])
     expect(messages.isWorkerRequest({ ...request, ...change })).toBe(false);
-  for (const error of ['permission-denied', 'operation-expired']) {
+  for (const error of ['permission-denied', 'operation-expired', 'beta-consent-required']) {
     expect(messages.isSiteResponse({ ok: false, error })).toBe(true);
     expect(messages.isSiteResponse({ ok: false, error, enabled: true })).toBe(false);
   }
+});
+
+it('accepts exact beta telemetry consent and feedback-opened worker messages', () => {
+  for (const type of ['CLEARCHOICE_BETA_CONSENT_GET', 'CLEARCHOICE_BETA_CONSENT_ACCEPT', 'CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED']) {
+    expect(messages.isWorkerRequest({ type, version: 1 })).toBe(true);
+    for (const invalid of [
+      { type },
+      { type, version: 2 },
+      { type, version: 1, extra: true },
+      { type, version: 1, accepted: true },
+      { type, version: 1, url: 'https://example.test' },
+    ]) {
+      expect(messages.isWorkerRequest(invalid)).toBe(false);
+    }
+    expect(messages.isContentRequest({ type, version: 1 })).toBe(false);
+  }
+  expect(isAnalyzeResponse({ ok: false, error: 'beta-consent-required' })).toBe(true);
+  expect(isAnalyzeResponse({ ok: false, error: 'beta-consent-required', extra: true })).toBe(false);
+  expect(messages.isLiveAnalyzeResponse({ ok: false, error: 'beta-consent-required' })).toBe(true);
 });

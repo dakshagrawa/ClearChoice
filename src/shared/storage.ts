@@ -1,50 +1,61 @@
+import { isCanonicalWebOrigin } from './web-origin';
 import { DEFAULT_RETENTION_POLICY, isFindingHistory, isRetentionPolicy, isSubscriptionCollection, MAX_REVIEW_HISTORY } from './models';
 import { isValidRequestId, MAX_FINDING_BATCH } from './finding-dto';
 import type { FindingRecord, RetentionPolicy, Subscription } from './models';
 
 export const LOCAL_STATE_VERSION = 1 as const;
-export const GRANT_STATE_VERSION = 1 as const;
-
-export interface SiteGrant { enabled: boolean; generation: number; provisional?: true }
-export interface GrantState { version: typeof GRANT_STATE_VERSION; sites: Record<string, SiteGrant> }
+export const GRANT_STATE_VERSION = 2 as const;
+export { type SiteGrant } from './consent-policy';
+import { createDefaultConsentPolicy, isConsentPolicy, isLegacyGrantState, prepareLegacyConsentMigration } from './consent-policy';
+import type { ConsentPolicy } from './consent-policy';
+export type GrantState = ConsentPolicy;
 
 /** The permission-grant schema is separate from review data; unknown/corrupt grants fail closed. */
 export function isGrantOrigin(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length > 255) return false;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && url.origin === value && url.hostname.includes('.')
-      && !/^\d+(?:\.\d+){3}$/.test(url.hostname) && !url.hostname.includes(':')
-      && url.hostname.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
-  } catch { return false; }
+  return isCanonicalWebOrigin(value);
 }
 
-export function isGrantState(value: unknown): value is GrantState {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const item = value as Record<string, unknown>;
-  if (Object.keys(item).length !== 2 || item.version !== GRANT_STATE_VERSION || !Object.hasOwn(item, 'sites')) return false;
-  const sites = item.sites;
-  if (typeof sites !== 'object' || sites === null || Array.isArray(sites) || Object.keys(sites).length > 500) return false;
-  return Object.entries(sites).every(([origin, entry]) => {
-    if (!isGrantOrigin(origin) || typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false;
-    const grant = entry as Record<string, unknown>;
-    return (Object.keys(grant).length === 2 || (Object.keys(grant).length === 3
-      && Object.hasOwn(grant, 'provisional') && grant.provisional === true && grant.enabled === true))
-      && Object.hasOwn(grant, 'enabled') && Object.hasOwn(grant, 'generation') && typeof grant.enabled === 'boolean'
-      && Number.isSafeInteger(grant.generation) && (grant.generation as number) > 0;
-  });
+export const isGrantState = isConsentPolicy;
+
+/** Only initialization's existing authority/history queue may invoke migration. */
+export async function migrateGrantState(): Promise<GrantState> {
+  const stored = await chrome.storage.local.get('grantState');
+  if (Object.hasOwn(stored, 'grantState') && isGrantState(stored.grantState)) return stored.grantState;
+  const prepared = !Object.hasOwn(stored, 'grantState') ? createDefaultConsentPolicy()
+    : isLegacyGrantState(stored.grantState) ? prepareLegacyConsentMigration(stored.grantState) : undefined;
+  if (!prepared) throw new Error('Corrupt grant state');
+  await saveGrantState(prepared);
+  return prepared;
 }
 
+/** Read-only: content/bootstrap paths cannot migrate or invent authority. */
 export async function loadGrantState(): Promise<GrantState> {
   const stored = await chrome.storage.local.get('grantState');
-  if (!Object.hasOwn(stored, 'grantState')) return { version: GRANT_STATE_VERSION, sites: {} };
   if (!isGrantState(stored.grantState)) throw new Error('Corrupt grant state');
   return stored.grantState;
 }
 
-export async function saveGrantState(state: GrantState): Promise<void> {
+/** Compare validated policy values, not the insertion order returned by storage. */
+function sameGrantState(a: GrantState, b: GrantState): boolean {
+  const sameKeys = (left: object, right: object): boolean =>
+    Object.keys(left).length === Object.keys(right).length
+    && Object.keys(left).every((key) => Object.hasOwn(right, key));
+  return a.version === b.version && a.global === b.global && a.futureSites === b.futureSites
+    && a.generation === b.generation && sameKeys(a.sites, b.sites) && sameKeys(a.grants, b.grants)
+    && Object.keys(a.sites).every((origin) => a.sites[origin].decision === b.sites[origin].decision
+      && a.sites[origin].generation === b.sites[origin].generation)
+    && Object.keys(a.grants).every((origin) => a.grants[origin].enabled === b.grants[origin].enabled
+      && a.grants[origin].generation === b.grants[origin].generation
+      && Object.hasOwn(a.grants[origin], 'provisional') === Object.hasOwn(b.grants[origin], 'provisional')
+      && a.grants[origin].provisional === b.grants[origin].provisional);
+}
+
+export async function saveGrantState(state: GrantState, beforeWrite?: () => boolean): Promise<void> {
   if (!isGrantState(state)) throw new Error('Invalid grant state');
+  if (beforeWrite && !beforeWrite()) throw new Error('Consent changed');
   await chrome.storage.local.set({ grantState: state });
+  const readback = await loadGrantState();
+  if (!sameGrantState(readback, state)) throw new Error('Unconfirmed grant state write');
 }
 
 export interface LocalState {
@@ -81,8 +92,7 @@ function isReceipts(value: unknown): value is BatchReceipt[] {
 }
 
 /** Reject corrupt records before exposing them to UI; never overwrite them with defaults. */
-async function readLocalState(): Promise<{ state: LocalState; receipts: BatchReceipt[] }> {
-  const stored: Record<string, unknown> = await chrome.storage.local.get(null);
+export function decodeLocalState(stored: Record<string, unknown>): { state: LocalState; receipts: BatchReceipt[] } {
   const has = (key: string) => Object.hasOwn(stored, key);
   if (has('dismissed') && typeof stored.dismissed !== 'boolean') throw new Error('Corrupt local dismissed preference');
   if (has('version') && stored.version !== LOCAL_STATE_VERSION) throw new Error('Unsupported local state version');
@@ -101,10 +111,17 @@ async function readLocalState(): Promise<{ state: LocalState; receipts: BatchRec
     reviewHistory: has('reviewHistory') ? stored.reviewHistory as FindingRecord[] : [],
     retentionPolicy: has('retentionPolicy') ? stored.retentionPolicy as RetentionPolicy : DEFAULT_RETENTION_POLICY,
   };
-  if (!has('version')) {
-    await chrome.storage.local.set({ version: state.version, subscriptions: [], reviewHistory: [], retentionPolicy: state.retentionPolicy });
-  }
   return { state, receipts: has('receipts') ? stored.receipts as BatchReceipt[] : [] };
+}
+
+async function readLocalState(): Promise<{ state: LocalState; receipts: BatchReceipt[] }> {
+  const stored: Record<string, unknown> = await chrome.storage.local.get(null);
+  const decoded = decodeLocalState(stored);
+  if (!Object.hasOwn(stored, 'version')) {
+    const { version, subscriptions, reviewHistory, retentionPolicy } = decoded.state;
+    await chrome.storage.local.set({ version, subscriptions, reviewHistory, retentionPolicy });
+  }
+  return decoded;
 }
 
 export async function loadLocalState(): Promise<LocalState> {

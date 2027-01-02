@@ -23,7 +23,10 @@ export default defineConfig(() => {
       rollupOptions: {
         input: standaloneBuild
           ? resolve(projectRoot, workerBuild ? 'src/worker/index.ts' : 'src/content/index.ts')
-          : resolve(projectRoot, 'src/popup/index.html'),
+          : {
+              popup: resolve(projectRoot, 'src/popup/index.html'),
+              onboarding: resolve(projectRoot, 'src/onboarding/index.html'),
+            },
         output: standaloneBuild
           ? {
               format: 'iife',

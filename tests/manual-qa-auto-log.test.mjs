@@ -2,9 +2,11 @@
 import { mkdtempSync, readFileSync, rmSync, readdirSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createQaRunLog, createQaMismatchMonitor } from '../scripts/manual-qa-run-log.mjs';
 import { runManualActiveTabQa, reviewCandidate, observeQaWorkerCounts } from '../scripts/manual-active-tab-qa.mjs';
+import { storageValidatorSource } from '../scripts/manual-qa-stages.mjs';
 const dirs = [];
 const setup = () => { const directory = mkdtempSync(join(tmpdir(), 'qa-auto-')); dirs.push(directory); return createQaRunLog({ directory }); };
 afterEach(() => dirs.splice(0).forEach(directory => rmSync(directory, { recursive: true, force: true })));
@@ -112,14 +114,47 @@ test('event budget reserves issue and terminal records and closed logs reject fu
 });
 test('worker diagnostics reduce actual API readbacks and never return badge strings or records', async () => {
   const origin = 'https://checkout-a.test:1234';
-  const api = { storage: { local: { get: async () => ({ reviewHistory: [{ secret: 'PRIVATE' }], subscriptions: [], grantState: { sites: { [origin]: { enabled: true } } } }) } },
+  const validate = await storageValidatorSource();
+  const grantState = { version: 2, global: 'on', futureSites: 'ask', generation: 4,
+    sites: { [origin]: { decision: 'allow', generation: 2 } }, grants: { [origin]: { enabled: true, generation: 3 } } };
+  const api = { storage: { local: { get: async () => ({ reviewHistory: [{ secret: 'PRIVATE' }], subscriptions: [], grantState }) } },
     permissions: { contains: async () => true }, scripting: { getRegisteredContentScripts: async () => [{ matches: [origin + '/*'] }] },
     tabs: { query: async () => [{ id: 12, url: origin + '/information' }] }, action: { getBadgeText: async () => '2' } };
-  const worker = { evaluate: (fn, arg) => { const previous = globalThis.chrome; globalThis.chrome = api; return Promise.resolve(fn(arg)).finally(() => { globalThis.chrome = previous; }); } };
-  expect(await observeQaWorkerCounts(worker, origin, origin + '/information')).toEqual({ historyCount: 1, subscriptionCount: 0, hasGrant: true, sitePermission: true, registered: true, badgeCount: 2 });
+  const worker = { evaluate: (fn, arg) => runInNewContext(typeof fn === 'function' ? `(${fn})(arg)` : fn, { chrome: api, arg, URL }) };
+  expect(await observeQaWorkerCounts(worker, origin, origin + '/information', validate)).toEqual({ historyCount: 1, subscriptionCount: 0, hasGrant: true, sitePermission: true, registered: true, badgeCount: 2 });
   api.action.getBadgeText = async () => 'SECRET';
-  const reduced = await observeQaWorkerCounts(worker, origin, origin + '/information');
+  const reduced = await observeQaWorkerCounts(worker, origin, origin + '/information', validate);
   expect(reduced).not.toHaveProperty('badgeCount');
   expect(JSON.stringify(reduced)).not.toMatch(/PRIVATE|SECRET/);
-  expect(await observeQaWorkerCounts(worker, 'https://real.example', 'https://real.example/')).toEqual({});
+  expect(await observeQaWorkerCounts(worker, 'https://real.example', 'https://real.example/', validate)).toEqual({});
+  expect(await observeQaWorkerCounts(worker, 'https://checkout-a.test:65536', origin + '/information', validate)).toEqual({});
+});
+
+test('grant diagnostics distinguish durable approval from capability, provisional or invalid policy', async () => {
+  const origin = 'https://checkout-b.test:1234';
+  const validate = await storageValidatorSource();
+  const base = { version: 2, global: 'on', futureSites: 'ask', generation: 4,
+    sites: { [origin]: { decision: 'allow', generation: 2 } }, grants: { [origin]: { enabled: true, generation: 3 } } };
+  const edits = [
+    [{ ...base, global: 'off' }, false], [{ ...base, global: 'unset' }, false],
+    [{ ...base, sites: { [origin]: { decision: 'exclude', generation: 2 } } }, false],
+    [{ ...base, sites: { [origin]: { decision: 'legacy-blocked', generation: 2 } } }, false],
+    [{ ...base, sites: {}, futureSites: 'approve' }, false],
+    [{ ...base, grants: {} }, false], [{ ...base, grants: { [origin]: { enabled: false, generation: 3 } } }, false],
+    [{ ...base, grants: { [origin]: { enabled: true, generation: 3, provisional: true } } }, false],
+    [{ version: 1, sites: { [origin]: { enabled: true, generation: 3 } } }, undefined],
+    [{ ...base, grants: { [origin]: { enabled: true, generation: 0 } } }, undefined],
+    [{ ...base, sites: { [origin]: { decision: 'allow', generation: 2, enabled: true } } }, undefined],
+    [{ ...base, futureSites: 'invalid' }, undefined], [undefined, undefined],
+  ];
+  for (const [grantState, verdict] of edits) {
+    const chrome = { storage: { local: { get: async () => ({ reviewHistory: [], subscriptions: [], grantState }) } },
+      permissions: { contains: async () => true }, scripting: { getRegisteredContentScripts: async () => [{ matches: [origin + '/*'] }] },
+      tabs: { query: async () => [] } };
+    const worker = { evaluate: (fn,arg) => runInNewContext(typeof fn === 'function' ? `(${fn})(arg)` : fn, { chrome, arg, URL }) };
+    const observed = await observeQaWorkerCounts(worker, origin, origin + '/checkout/clean', validate);
+    expect(observed.sitePermission).toBe(true);
+    expect(Object.hasOwn(observed, 'hasGrant')).toBe(verdict !== undefined);
+    expect(observed.hasGrant).toBe(verdict);
+  }
 });

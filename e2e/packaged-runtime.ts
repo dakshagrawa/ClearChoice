@@ -1,5 +1,5 @@
 import { chromium, type BrowserContext, type Page, type Worker, type CDPSession } from 'playwright/test';
-import { mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, readdir } from 'node:fs/promises';
 import { createServer, type Server } from 'node:https';
 import { execFileSync } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
@@ -49,7 +49,12 @@ export class PackagedRuntime {
     await this.wakeWorker();
     this.page = await this.context.newPage();
   }
-  async start({ pregrant = true }: { pregrant?: boolean } = {}) {
+  async start(options?: { pregrant?: boolean }) {
+    // Legacy callers require a real consent path before they can be admitted.
+    // Don't silently launch them unauthenticated or rewrite browser permissions.
+    const noPregrant = options && Object.getOwnPropertyDescriptor(options, 'pregrant');
+    if (!options || !noPregrant || !Object.hasOwn(noPregrant, 'value') || noPregrant.value !== false
+      || Reflect.ownKeys(options).length !== 1) throw Error('Native QA requires explicit no-pregrant startup');
     this.root = await mkdtemp(join(tmpdir(), 'clearchoice-packaged-'));
     this.profile = join(this.root, 'profile');
     this.title = `ClearChoice-${this.root.split('/').at(-1)}`;
@@ -62,7 +67,10 @@ export class PackagedRuntime {
         const supported = ['/checkout/clean','/checkout/recurring','/checkout/identical','/outside'].includes(route);
         res.writeHead(supported ? 200 : 404, {'content-type':'text/html; charset=utf-8','cache-control':'no-store'});
         const recurring = '<p>Your subscription renews automatically at $12.00 per month until canceled.</p>';
-        res.end(`<!doctype html><html lang="en"><head><title>${this.title}</title></head><body><main><h1>${route === '/outside' ? 'About' : 'Checkout'}</h1>${route === '/outside' ? '<p>Local mock article</p>' : '<aside>Order total: $15.00</aside>'+ (route.includes('recurring') ? recurring : route.includes('identical') ? recurring+recurring : '<p>One-time purchase. No recurring charges.</p>')}</main></body></html>`);
+        // The inert checkout needs independent summary and action cues in the
+        // same region; the button has no form, event handler, or side effect.
+        const checkout = supported && route !== '/outside';
+        res.end(`<!doctype html><html lang="en"><head><title>${this.title}</title></head><body><main><h1>${checkout ? 'Checkout' : 'About'}</h1>${checkout ? '<aside>Order total: $15.00</aside>' + (route === '/checkout/recurring' ? recurring : route === '/checkout/identical' ? recurring + recurring : '<p>One-time purchase. No recurring charges.</p>') + '<button type="button">Place order</button>' : '<p>Local mock article</p>'}</main></body></html>`);
       });
       this.servers.push(server);
       await new Promise<void>((r,j) => {server.once('error',j);server.listen(0,'127.0.0.1',r);});
@@ -73,17 +81,6 @@ export class PackagedRuntime {
     }
     await this.launch(true);
     await this.context.close();
-    if (pregrant) {
-      // ONLY isolated Chrome installation permission state. No application grant registry or records.
-      const path = join(this.profile,'Default','Preferences');
-      const preferences = JSON.parse(await readFile(path,'utf8'));
-      const entry = Object.values(preferences.extensions.settings).find((value) => (value as {path?:string}).path === this.extension) as {active_permissions:{explicit_host:string[]};granted_permissions:{explicit_host:string[]}} | undefined;
-      if (!entry) throw Error('Installed extension preferences missing');
-      // Chrome contains() accepts a portless seed for a ported origin, but request()
-      // remains pending in this setup. Use the exact API request pattern and port.
-      for (const permissions of [entry.active_permissions,entry.granted_permissions]) permissions.explicit_host = [this.a+'/*'];
-      await writeFile(path,JSON.stringify(preferences));
-    }
     await this.launch();
     await this.page.goto(this.a+'/checkout/clean');
   }
@@ -116,8 +113,18 @@ export class PackagedRuntime {
     });
     const send=async(method:string,params:Record<string,unknown>={}) => {
       const id=++counter;
-      const result=new Promise<Record<string,unknown>>((r,j)=> {const timer=setTimeout(()=> {pending.delete(id);j(Error('CDP timeout '+method));},5000);pending.set(id,{resolve:v=>{clearTimeout(timer);r(v);},reject:e=>{clearTimeout(timer);j(e);}});});
-      await cdp.send('Target.sendMessageToTarget',{sessionId,message:JSON.stringify({id,method,params})});
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const result=new Promise<Record<string,unknown>>((r,j)=> {
+        timer=setTimeout(()=> {pending.delete(id);j(Error('CDP timeout '+method));},5000);
+        pending.set(id,{resolve:v=>{clearTimeout(timer);r(v);},reject:e=>{clearTimeout(timer);j(e);}});
+      });
+      try {
+        await cdp.send('Target.sendMessageToTarget',{sessionId,message:JSON.stringify({id,method,params})});
+      } catch (error) {
+        clearTimeout(timer);
+        pending.delete(id);
+        throw error;
+      }
       return result;
     };
     const evaluate=async <T=unknown>(expression:string):Promise<T> => {

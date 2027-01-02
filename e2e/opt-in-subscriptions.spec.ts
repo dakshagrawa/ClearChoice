@@ -1,15 +1,17 @@
 import { resolveContentReplyDebugger } from './content-reply-debugger';
-import { resolveCapacityDebugger } from './capacity-debugger';
+import { resolveV3CapacityWitness } from './capacity-debugger';
+import { isCorrelatedCapacityRefusal } from './capacity-correlation';
 import { expect, test } from 'playwright/test';
 import { readFile } from 'node:fs/promises';
 import { PackagedRuntime } from './packaged-runtime';
 import { createHash } from 'node:crypto';
 import { isFindingHistory, type FindingRecord } from '../src/shared/models';
+import { authority, emptyAuthority, siteAuthority } from './consent-authority';
+import { grantSyntheticOrigins, openPageTab, openReviewTab, openSavedTab, openSettings, seedBetaTelemetry } from './test-helpers';
 
 async function selectRetention(runtime: PackagedRuntime, popup: Awaited<ReturnType<PackagedRuntime['popup']>>, policy: string) {
   // Open the owning disclosure through its actual summary before interacting.
-  const summary = '[aria-labelledby="review-heading"] details:has([data-review-retention]) > summary';
-  if (!await popup.evaluate(`document.querySelector('[data-review-retention]').closest('details').open`)) await popup.click(summary);
+  await openSettings(popup);
   await popup.wait(`!document.querySelector('[data-review-retention]').disabled`);
   const before = await runtime.storage();
   const confirmed = await popup.evaluate<string>(`document.querySelector('[data-review-retention]').value`);
@@ -34,7 +36,7 @@ async function badge(runtime: PackagedRuntime) {
 
 // Read-only debugger observations of the packaged code; no API wrapping or receipts.
 // Fail closed if the built statements change: positions and lexical names are checked.
-async function capacityRejectionProof(runtime: PackagedRuntime) {
+async function capacityRejectionProof(runtime: PackagedRuntime, expectedIds: readonly string[]) {
   const browser = await runtime.context.browser()!.newBrowserCDPSession();
   const page = await runtime.context.newCDPSession(runtime.page);
   const target = (await browser.send('Target.getTargets')).targetInfos.find(t => t.url === runtime.worker.url());
@@ -50,7 +52,7 @@ async function capacityRejectionProof(runtime: PackagedRuntime) {
     if (message.id) {
       const callback = pending.get(message.id);
       pending.delete(message.id);
-      if (message.error) callback?.reject(Error(JSON.stringify(message.error)));
+      if (message.error) callback?.reject(Error('Capacity debugger command rejected'));
       else callback?.resolve(message.result);
     } else if (message.method === 'Debugger.paused') workerPause(message.params);
   });
@@ -65,8 +67,9 @@ async function capacityRejectionProof(runtime: PackagedRuntime) {
   };
   const workerSource = await readFile(runtime.extension + '/worker.js', 'utf8');
   const contentSource = await readFile(runtime.extension + '/content.js', 'utf8');
-  const capacity = resolveCapacityDebugger(workerSource);
+  const capacity = resolveV3CapacityWitness(workerSource);
   const content = resolveContentReplyDebugger(contentSource);
+  if (content.version !== 3) throw Error('Current content projection unavailable');
   await send('Debugger.enable');
   await page.send('Debugger.enable');
   const branch = await send('Debugger.setBreakpointByUrl', {
@@ -77,32 +80,32 @@ async function capacityRejectionProof(runtime: PackagedRuntime) {
     lineNumber: content.lineNumber, columnNumber: content.columnNumber,
     condition: content.rejectionCondition,
   });
-  type Identity = { requestId: string; origin: string; generation?: number; findings: { opaqueFingerprint: string; ordinal: number }[] };
+
   const bounded = <T>(label: string, install: (resolve: (value: T) => void, reject: (error: Error) => void) => void) => new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(Error('Capacity proof missing: ' + label)), 15000);
     install(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
   });
-  const rejected = bounded<Identity & { candidateCount: number }>('production capacity throw', (resolve, reject) => {
+  const rejected = bounded<unknown>('production capacity throw', (resolve, reject) => {
     workerPause = event => { void (async () => {
       try {
         if (!event.hitBreakpoints.includes(branch.breakpointId as string)) throw Error('Unexpected worker pause');
         const result = await send('Debugger.evaluateOnCallFrame', { callFrameId: event.callFrames[0].callFrameId,
-          expression: `({requestId:${capacity.request}.requestId,origin:${capacity.origin},candidateCount:${capacity.candidates}.length,findings:${capacity.request}.findings.map(f=>({opaqueFingerprint:f.opaqueFingerprint,ordinal:f.ordinal}))})`, returnByValue: true, throwOnSideEffect: true });
+          expression: capacity.expression(expectedIds, runtime.a), returnByValue: true, throwOnSideEffect: true });
         if (result.exceptionDetails) throw Error('Capacity branch locals unavailable');
         await send('Debugger.resume');
-        resolve((result.result as { value: Identity & { candidateCount: number } }).value);
+        resolve((result.result as { value: unknown }).value);
       } catch (error) {
         await send('Debugger.resume').catch(() => undefined);
         reject(error as Error);
       }
     })(); };
   });
-  const completed = bounded<Identity & { reply: unknown; pending: boolean; aborted: boolean }>('original content response settlement', (resolve, reject) => {
+  const completed = bounded<unknown>('original content response settlement', (resolve, reject) => {
     page.on('Debugger.paused', event => { void (async () => {
       try {
         if (!event.hitBreakpoints?.includes(settlement.breakpointId)) throw Error('Unexpected content pause');
         const result = await page.send('Debugger.evaluateOnCallFrame', { callFrameId: event.callFrames[0].callFrameId,
-          expression: content.identityExpression, returnByValue: true, throwOnSideEffect: true });
+          expression: content.expression, returnByValue: true, throwOnSideEffect: true });
         if (result.exceptionDetails) throw Error('Content settlement locals unavailable');
         await page.send('Debugger.resume');
         resolve(result.result.value);
@@ -130,7 +133,9 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
   const runtime = new PackagedRuntime();
   try {
     const before = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     expect((await runtime.permissions()).permissions.origins).toEqual([runtime.a+'/*']);
     expect((await runtime.permissions()).scripts).toEqual([]);
     for (const url of [`https://127.0.0.2:${new URL(runtime.a).port}/checkout/clean`, 'https://192.0.2.1/checkout/clean', 'https://othernotmapped.test/checkout/clean']) {
@@ -140,18 +145,20 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
     }
     let popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
-    await popup.wait(`document.querySelector('main > [role="status"]').textContent === 'No matching signals found on this page.'`);
+    await popup.wait(`document.querySelector('[data-analysis-status]').textContent === 'No matching signals found. Not a safety guarantee. 0 saved · 0 page-only.'`);
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
+    await openPageTab(popup);
     await popup.click('[data-action="restore"]');
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
     expect(await runtime.worker.evaluate(async (origin) => chrome.permissions.contains({origins:[origin+'/*']}), runtime.a)).toBe(true);
-    await popup.evaluate(`document.querySelector('[data-action="site-enable"]').addEventListener('click',e=>{window.__permissionClick={trusted:e.isTrusted,active:navigator.userActivation.isActive};});`);
-    await popup.click('[data-action="site-enable"]');
+    await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await popup.evaluate(`document.querySelector('[data-action="site-toggle"]').addEventListener('click',e=>{window.__permissionClick={trusted:e.isTrusted,active:navigator.userActivation.isActive};});`);
+    await popup.click('[data-action="site-toggle"]');
     expect(await popup.evaluate('window.__permissionClick')).toEqual({trusted:true,active:true});
-    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
     expect((await runtime.permissions()).scripts).toHaveLength(1);
     expect((await runtime.permissions()).scripts[0].matches).toEqual([runtime.a+'/*']);
-    expect((await runtime.storage()).grantState).toEqual({version:1,sites:{[runtime.a]:{enabled:true,generation:1}}});
+    expect(authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, true));
     await popup.close();
     await runtime.page.waitForTimeout(400);
     expect(await runtime.page.locator('[data-clearchoice-panel]').count()).toBe(0);
@@ -165,12 +172,16 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
     expect(history[0].origin).toBe(runtime.a);
     expect(await runtime.worker.evaluate(async()=>{const [tab]=await chrome.tabs.query({active:true,currentWindow:true});return chrome.action.getBadgeText({tabId:tab.id});})).toBe('1');
     popup = await runtime.popup();
+    await openReviewTab(popup);
     await popup.click('[data-action="review-refresh"]');
     await popup.wait(`document.querySelectorAll('[data-review-id]').length === 1`);
+    await popup.click('[data-review-id] summary');
     await popup.click('[data-action="review-as-subscription"]');
     expect(await popup.evaluate(`['merchant','amount','currency','cadence'].map(n=>document.querySelector('[name="'+n+'"]').value)`)).toEqual(['','','','']);
     await popup.click('[data-subscription-action="cancel"]');
     expect((await runtime.storage()).subscriptions ?? []).toEqual([]);
+    await openReviewTab(popup);
+    await popup.evaluate(`document.querySelector('[data-review-id] details').open = true`);
     await popup.click('[data-action="review-as-subscription"]');
     for(const [name,value] of Object.entries({merchant:'Fake local membership',amount:'12.00',currency:'USD',cadence:'monthly'})) await popup.fill(name,value);
     await popup.click('[data-subscription-editor] [type="submit"]');
@@ -204,11 +215,13 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
     expect((await runtime.storage()).reviewHistory).toHaveLength(1);
     expect(((await runtime.storage()).reviewHistory as {id:string;origin:string}[]).map(({id,origin})=>({id,origin}))).toEqual(history.map(({id,origin})=>({id,origin})));
     popup = await runtime.popup();
-    await popup.click('[data-action="site-disable"]');
-    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection disabled and browser site access removed')`);
+    await openPageTab(popup);
+    await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await popup.click('[data-action="site-toggle"]');
+    await popup.wait(`document.querySelector('[data-site-status]').textContent.includes('Detection disabled and Chrome site access removed')`);
     expect((await runtime.permissions()).scripts).toEqual([]);
     expect((await runtime.permissions()).permissions.origins).toEqual([]);
-    expect((await runtime.storage()).grantState).toEqual({version:1,sites:{[runtime.a]:{enabled:false,generation:2}}});
+    expect(authority(await runtime.storage())).toEqual(siteAuthority(runtime.a, false));
     expect((await runtime.storage()).subscriptions).toEqual(subscriptions);
     await popup.close();
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(0);
@@ -235,8 +248,10 @@ test('native packaged popup: real manual CRUD, help fallback, focus and Axe, ret
   const runtime = new PackagedRuntime();
   try {
     const before = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     let popup = await runtime.popup();
+    await openSavedTab(popup);
     await popup.click('[data-subscription-action="add"]');
     for(const [name,value] of Object.entries({merchant:'Netflix',amount:'12.00',currency:'USD',cadence:'monthly'})) await popup.fill(name,value);
     await popup.evaluate(await readFile('node_modules/axe-core/axe.min.js','utf8'));
@@ -267,6 +282,7 @@ test('native packaged popup: real manual CRUD, help fallback, focus and Axe, ret
     expect((await runtime.storage()).subscriptions).toEqual(edited);
     expect((await runtime.storage()).retentionPolicy).toBe(7);
     popup = await runtime.popup();
+    await openSavedTab(popup);
     await popup.click('[data-subscription-action="delete"]');
     await popup.click('[data-subscription-action="cancel"]');
     expect((await runtime.storage()).subscriptions).toEqual(edited);
@@ -285,21 +301,22 @@ test('no-host native openPopup Analyze honestly denies without activeTab (NOT hu
   try {
     const before = await runtime.inventory();
     await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
     expect((await runtime.permissions()).permissions.origins).toEqual([]);
     expect((await runtime.permissions()).scripts).toEqual([]);
-    expect((await runtime.storage()).grantState ?? {version:1,sites:{}}).toEqual({version:1,sites:{}});
+    expect((await runtime.storage()).grantState ?? emptyAuthority()).toEqual(emptyAuthority());
     await runtime.page.goto(runtime.a+'/checkout/recurring');
     const popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
     // openPopup() is real Chrome UI, but unlike a human toolbar invocation it does
     // not acquire activeTab. Never seed a host grant to turn this denial into success.
-    await popup.wait(`document.querySelector('main > [role="status"]').textContent === 'Chrome does not allow ClearChoice to analyze this page.'`);
+    await popup.wait(`document.querySelector('[data-analysis-status]').textContent.startsWith('Chrome does not allow ClearChoice to analyze this page.')`);
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(0);
     expect((await runtime.storage()).reviewHistory ?? []).toEqual([]);
     expect(await badge(runtime)).toBe('');
     expect((await runtime.permissions()).permissions.origins).toEqual([]);
     expect((await runtime.permissions()).scripts).toEqual([]);
-    expect((await runtime.storage()).grantState ?? {version:1,sites:{}}).toEqual({version:1,sites:{}});
+    expect((await runtime.storage()).grantState ?? emptyAuthority()).toEqual(emptyAuthority());
     expect((await runtime.storage()).subscriptions ?? []).toEqual([]);
     await popup.close();
     expect(await runtime.inventory()).toEqual(before);
@@ -313,18 +330,24 @@ test('pre-granted packaged pruning of synthetic aged production finding preserve
   const runtime = new PackagedRuntime();
   try {
     const before = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     let popup = await runtime.popup();
-    await popup.click('[data-action="site-enable"]');
-    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+    await openPageTab(popup);
+    await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await popup.click('[data-action="site-toggle"]');
+    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
     await popup.close();
     await runtime.page.goto(runtime.a+'/checkout/recurring');
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(1);
     const original = (await runtime.storage()).reviewHistory as FindingRecord[];
     expect(original).toHaveLength(1);
     popup = await runtime.popup();
+    await openReviewTab(popup);
     await popup.click('[data-action="review-refresh"]');
     await popup.wait(`document.querySelectorAll('[data-review-id]').length === 1`);
+    await popup.click('[data-review-id] summary');
     await popup.click('[data-action="review-as-subscription"]');
     for (const [name,value] of Object.entries({merchant:'Local pruning membership',amount:'12.00',currency:'USD',cadence:'monthly'})) await popup.fill(name,value);
     await popup.click('[data-subscription-editor] [type="submit"]');
@@ -380,10 +403,14 @@ test('pre-granted packaged synthetic 500-record capacity rejects real distinct o
   const runtime = new PackagedRuntime();
   try {
     const before = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     let popup = await runtime.popup();
-    await popup.click('[data-action="site-enable"]');
-    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+    await openPageTab(popup);
+    await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await popup.click('[data-action="site-toggle"]');
+    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
     await popup.close();
     await runtime.page.goto(runtime.a+'/checkout/recurring');
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(1);
@@ -415,34 +442,42 @@ test('pre-granted packaged synthetic 500-record capacity rejects real distinct o
     expect(full).toEqual({...authentic,reviewHistory:capacity});
     // Passive real-message observation only: do not replace sendMessage/listeners
     // or synthesize a batch/acknowledgement. Production worker validates fingerprints.
-    await runtime.worker.evaluate(() => {
-      const state = globalThis as typeof globalThis & {capacityObserved?: unknown[]};
-      state.capacityObserved = [];
-      chrome.runtime.onMessage.addListener((message, sender) => {
-        if (sender.tab && message.type === 'CLEARCHOICE_AUTO_SUBMIT' && message.batch?.findings?.some((finding: {ordinal:number}) => finding.ordinal === 2)) state.capacityObserved!.push({
-          requestId: message.batch.requestId, generation: message.generation,
-          tabId: sender.tab.id, documentId: sender.documentId, frameId: sender.frameId,
-          origin: sender.origin, url: sender.url,
-        });
+    await runtime.worker.evaluate(({ origin, fixture }) => {
+      const state = globalThis as typeof globalThis & {finishCapacityProof?: (requestId: string, generation: number, tabId: number | undefined) => boolean};
+      if (state.finishCapacityProof) throw Error('Capacity sender observation already exists');
+      let matchingCount = 0;
+      let proof: { requestId: unknown; generation: unknown; tabId: number | undefined; owned: boolean } | undefined;
+      const listener = (message: unknown, sender: chrome.runtime.MessageSender) => {
+        const request = message as { type?: string; version?: number; generation?: number; batch?: {version?: number; requestId?: string; findings?: unknown[]} } | null;
+        if (request?.type === 'CLEARCHOICE_AUTO_SUBMIT' && request.version === 2 && request.batch?.version === 3
+          && Array.isArray(request.batch.findings) && request.batch.findings.length === 2 && matchingCount < 2) {
+          matchingCount++;
+          proof = { requestId: request.batch.requestId, generation: request.generation, tabId: sender.tab?.id,
+            owned: sender.frameId === 0 && sender.origin === origin && sender.url === fixture
+              && typeof sender.documentId === 'string' && sender.documentId.length > 0 };
+        }
         return false;
-      });
-    });
-    const diagnostic = await capacityRejectionProof(runtime);
-    let rejection;
-    let completion;
+      };
+      state.finishCapacityProof = (requestId, generation, tabId) => {
+        chrome.runtime.onMessage.removeListener(listener);
+        delete state.finishCapacityProof;
+        return matchingCount === 1 && !!proof && proof.owned && Number.isInteger(tabId) && proof.tabId === tabId
+          && proof.requestId === requestId && proof.generation === generation;
+      };
+      chrome.runtime.onMessage.addListener(listener);
+    }, { origin: runtime.a, fixture: runtime.a + '/checkout/identical' });
+    const diagnostic = await capacityRejectionProof(runtime, [seed.id, newId]);
     try {
       await runtime.page.goto(runtime.a+'/checkout/identical');
-      [rejection, completion] = await diagnostic.proof;
-      expect(rejection.candidateCount).toBe(501);
-      expect(rejection.origin).toBe(runtime.a);
-      expect(rejection.findings).toEqual([1,2].map(ordinal => ({opaqueFingerprint:seed.opaqueFingerprint,ordinal})));
-      expect(completion).toEqual({requestId:rejection.requestId,origin:runtime.a,generation:1,findings:rejection.findings,reply:{ok:false,error:'request-failed'},pending:true,aborted:false});
-      const observed = await runtime.worker.evaluate(() => (globalThis as typeof globalThis & {capacityObserved?: unknown[]}).capacityObserved);
-      expect(observed).toEqual([{requestId:rejection.requestId,generation:completion.generation,tabId:expect.any(Number),documentId:expect.any(String),frameId:0,origin:runtime.a,url:runtime.a+'/checkout/identical'}]);
-      const tabId = await runtime.worker.evaluate(async () => (await chrome.tabs.query({active:true,currentWindow:true}))[0].id);
-      expect((observed![0] as {tabId:number}).tabId).toBe(tabId);
-      expect((observed![0] as {documentId:string}).documentId).not.toBe('');
-      expect(runtime.page.url()).toBe(runtime.a+'/checkout/identical');
+      const [rejection, completion] = await diagnostic.proof;
+      expect(isCorrelatedCapacityRefusal(rejection, completion, { origin: runtime.a, generation: 1, count: 2 })).toBe(true);
+      const observed = await runtime.worker.evaluate(async ({requestId, generation}) => {
+        const state = globalThis as typeof globalThis & {finishCapacityProof?: (id: string, g: number, tabId: number | undefined) => boolean};
+        const tabs = await chrome.tabs.query({active: true, currentWindow: true});
+        return state.finishCapacityProof?.(requestId, generation, tabs.length === 1 ? tabs[0].id : undefined) === true;
+      }, completion as { requestId: string; generation: number });
+      expect(observed).toBe(true);
+      expect(runtime.page.url() === runtime.a+'/checkout/identical').toBe(true);
     } finally { await diagnostic.close(); }
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(0);
     expect(await badge(runtime)).toBe('');
@@ -468,7 +503,7 @@ test('pre-granted packaged synthetic 500-record capacity rejects real distinct o
     expect(recovered.retentionPolicy).toBe('never');
     expect(await runtime.permissions()).toEqual(api);
     expect(await runtime.inventory()).toEqual(before);
-    await test.info().attach('synthetic-capacity-real-api-readback',{body:JSON.stringify({scope:'499 derived schema-valid records plus one authentic seed; NOT 500 production observations or consent QA',preloadedCount:500,capacityBranch:{requestId:rejection!.requestId,candidateCount:rejection!.candidateCount,origin:rejection!.origin,findings:rejection!.findings},originalResponse:{requestId:completion!.requestId,generation:completion!.generation,reply:completion!.reply,aborted:completion!.aborted},distinctObservationSeen:true,rejectedStateUnchanged:true,rejectedPanelCount:0,rejectedBadge:'',recoveredIds:records.map(record=>record.id),recoveredCount:2}),contentType:'application/json'});
+    await test.info().attach('synthetic-capacity-real-api-readback',{body:JSON.stringify({scope:'499 derived schema-valid records plus one authentic seed; NOT 500 production observations or consent QA',preloadedCount:500,projectedCount:501,correlatedRefusal:true,distinctObservationSeen:true,rejectedStateUnchanged:true,rejectedPanelCount:0,rejectedBadgeEmpty:true,recoveredCount:2}),contentType:'application/json'});
   } finally { await runtime.stop(); }
 });
 
@@ -477,10 +512,14 @@ test('pre-granted identical findings stay distinct; actual unsupported Analyze i
   const runtime = new PackagedRuntime();
   try {
     const before = await runtime.inventory();
-    await runtime.start();
+    await runtime.start({ pregrant: false });
+    await seedBetaTelemetry(runtime);
+    await grantSyntheticOrigins(runtime, [runtime.a]);
     let popup = await runtime.popup();
-    await popup.click('[data-action="site-enable"]');
-    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('Detection enabled for')`);
+    await openPageTab(popup);
+    await popup.wait(`!document.querySelector('[data-action="site-toggle"]').disabled`);
+    await popup.click('[data-action="site-toggle"]');
+    await popup.wait(`document.querySelector('[data-site-status]').textContent.startsWith('On for supported')`);
     await popup.close();
     await runtime.page.goto(runtime.a+'/checkout/identical');
     await expect(runtime.page.locator('[data-clearchoice-panel] article')).toHaveCount(2);
@@ -495,7 +534,7 @@ test('pre-granted identical findings stay distinct; actual unsupported Analyze i
     await runtime.page.goto(runtime.a+'/outside');
     popup = await runtime.popup();
     await popup.click('[data-action="analyze"]');
-    await popup.wait(`document.querySelector('main > [role="status"]').textContent === 'This isn’t a supported checkout page. Open a checkout page to use Analyze.'`);
+    await popup.wait(`document.querySelector('[data-analysis-status]').textContent === 'Not a supported checkout page. Open a checkout page to analyze.'`);
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(0);
     expect(await badge(runtime)).toBe('');
     expect((await runtime.storage()).reviewHistory).toEqual(records);

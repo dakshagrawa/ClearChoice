@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Same-price offers and grouped add-on fixture</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; font: 15px/1.5 system-ui, sans-serif; color: #1a2421; background: #f8f9f8; }
+    main { max-width: 640px; margin: auto; }
+    form { background: #fff; border: 1px solid #c5cdc9; border-radius: 10px; padding: 20px; }
+    .offer { border: 1px solid #d5dcd8; border-radius: 8px; padding: 12px; margin: 12px 0; }
+    button { min-height: 44px; padding: 10px 16px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Checkout</h1>
+    <form>
+      <p><strong>Order summary</strong></p>
+      <p>Order total: $59.98</p>
+      <div class="offer">
+        <p>Device Protection Plan — Billed at <span>$19.99 per month</span> after 30 days. <span>(Renews automatically every month until canceled.)</span></p>
+      </div>
+      <div class="offer">
+        <p>VIP Rewards Membership — $19.99 per month, billed monthly starting today.</p>
+      </div>
+      <div class="offer">
+        <label><input type="checkbox" checked aria-describedby="warranty-terms"> Priority Warranty Add-On</label>
+        <p id="warranty-terms">Priority Warranty renews automatically every month at $9.99 per month.</p>
+      </div>
+      <p>To cancel this offer, contact support.</p>
+      <p>This offer includes a $5 processing fee.</p>
+      <button type="button">Place order</button>
+    </form>
+  </main>
+</body>
+</html>

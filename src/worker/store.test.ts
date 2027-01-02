@@ -26,6 +26,131 @@ function fakeStorage() {
   return { data, get, set };
 }
 
+const screenedBatch = (requestId: string, excerpts = ['Recurring charge detected ($10.00 per month).']) => ({
+  type: CLEARCHOICE_FINDINGS_BATCH, version: 2 as const, requestId,
+  findings: excerpts.map((screenedExcerpt) => ({ version: 2 as const, requestId,
+    kind: 'recurring-charge' as const, reason: 'price-cadence' as const, screenedExcerpt })),
+});
+
+it('materializes v2 in wire order to identical legacy identities and receipt, with cross-version replay', async () => {
+  const storage = fakeStorage();
+  const excerpts = ['Recurring charge detected ($10.00 per month).', 'Recurring charge detected ($20.00 per year).', 'Recurring charge detected ($10.00 per month).'];
+  const now = () => new Date('2026-09-29T12:00:00.000Z');
+  const v2 = screenedBatch('equivalent', excerpts);
+  const first = await createWorkerStore({ now }).upsertFindings(v2, 'https://example.com');
+  const snapshot = structuredClone(storage.data);
+  expect((storage.data.reviewHistory as Array<{ ordinal: number }>).map((f) => f.ordinal)).toEqual([1, 1, 2]);
+  const legacy = { ...batch('equivalent'), findings: excerpts.map((text, i) => evidence('equivalent', text, i === 2 ? 2 : 1)) };
+  const writes = storage.set.mock.calls.length;
+  await expect(createWorkerStore({ now }).upsertFindings(legacy, 'https://example.com')).resolves.toEqual(first);
+  expect(storage.set).toHaveBeenCalledTimes(writes);
+  expect(storage.data).toEqual(snapshot);
+  const independent = fakeStorage();
+  await expect(createWorkerStore({ now }).upsertFindings(legacy, 'https://example.com')).resolves.toEqual(first);
+  expect(independent.data).toEqual(snapshot);
+  await expect(createWorkerStore({ now }).upsertFindings(v2, 'https://example.com')).resolves.toEqual(first);
+});
+
+it('v2 assigns all 100 duplicate ordinals and new scans preserve reviewed identity', async () => {
+  const storage = fakeStorage();
+  let now = new Date('2026-09-28T12:00:00.000Z');
+  const store = createWorkerStore({ now: () => now });
+  const excerpts = Array.from({ length: 100 }, () => 'Recurring charge detected ($10.00 per month).');
+  const first = await store.upsertFindings(screenedBatch('hundred', excerpts), 'https://example.com');
+  expect(first.ids).toHaveLength(100);
+  expect(new Set(first.ids).size).toBe(100);
+  const records = storage.data.reviewHistory as Array<{ ordinal: number; status: string; firstSeen: string; latestSeen: string }>;
+  expect(records.map((entry) => entry.ordinal)).toEqual(Array.from({ length: 100 }, (_, i) => i + 1));
+  records[99].status = 'reviewed';
+  now = new Date('2026-09-29T12:00:00.000Z');
+  expect(await store.upsertFindings(screenedBatch('hundred-new', excerpts), 'https://example.com')).toEqual(first);
+  expect(storage.data.reviewHistory).toHaveLength(100);
+  expect((storage.data.reviewHistory as typeof records)[99]).toMatchObject({ ordinal: 100,
+    status: 'reviewed', firstSeen: '2026-09-28T12:00:00.000Z', latestSeen: '2026-09-29T12:00:00.000Z' });
+});
+
+it('v2 rejects malformed/unsafe input before all storage access', async () => {
+  const storage = fakeStorage();
+  const store = createWorkerStore();
+  const valid = screenedBatch('invalid');
+  for (const changed of [{ version: 3 }, { requestId: 'bad id' }, { raw: 'private' },
+    { findings: [finding('invalid')] },
+    ...[{ ordinal: 1 }, { opaqueFingerprint: fingerprint }, { version: 1 }, { reason: 'checked-paid-control' },
+      { requestId: 'different' }, { evidence: 'raw' }, { screenedExcerpt: 'card •••• 1234' },
+      { screenedExcerpt: '/checkout' }, { screenedExcerpt: 'Your order for Jane Doe (code K9X4M) renews at $19.99 per month.' }].map((change) => ({ findings: [{ ...valid.findings[0], ...change }] })),
+    { findings: Array.from({ length: 101 }, () => valid.findings[0]) }]) {
+    await expect(store.upsertFindings({ ...valid, ...changed }, 'https://example.com')).rejects.toThrow('Invalid findings batch');
+  }
+  expect(storage.get).not.toHaveBeenCalled();
+  expect(storage.set).not.toHaveBeenCalled();
+});
+
+it('v2 collisions bind excerpt, wire order, multiplicity and origin without writes', async () => {
+  const storage = fakeStorage();
+  const store = createWorkerStore();
+  const valid = screenedBatch('collision', ['Recurring charge detected ($10.00 per month).', 'Recurring charge detected ($20.00 per year).']);
+  await store.upsertFindings(valid, 'https://example.com');
+  const snapshot = structuredClone(storage.data);
+  const writes = storage.set.mock.calls.length;
+  for (const changed of [screenedBatch('collision'), screenedBatch('collision', ['Recurring charge detected ($20.00 per year).', 'Recurring charge detected ($10.00 per month).']),
+    screenedBatch('collision', ['Recurring charge detected ($10.00 per month).', 'Recurring charge detected ($21.00 per year).']),
+    screenedBatch('collision', ['Recurring charge detected ($10.00 per month).', 'Recurring charge detected ($20.00 per year).', 'Recurring charge detected ($10.00 per month).'])]) {
+    await expect(store.upsertFindings(changed, 'https://example.com')).rejects.toThrow('collision');
+  }
+  await expect(store.upsertFindings(valid, 'https://other.example')).rejects.toThrow('collision');
+  expect(storage.data).toEqual(snapshot);
+  expect(storage.set).toHaveBeenCalledTimes(writes);
+});
+
+it('Review Focus #2: assigns distinct ordinals to identical $19.99/mo structured summaries in store history', async () => {
+  const storage = fakeStorage();
+  const store = createWorkerStore({ now: () => new Date('2026-09-29T12:00:00.000Z') });
+  const summary = 'Recurring charge detected ($19.99 per month).';
+  const result = await store.upsertFindings(screenedBatch('same-price', [summary, summary]), 'https://example.com');
+  expect(result.ids).toHaveLength(2);
+  expect(new Set(result.ids).size).toBe(2);
+  const records = storage.data.reviewHistory as Array<{ ordinal: number; screenedExcerpt: string }>;
+  expect(records).toHaveLength(2);
+  expect(records.map((entry) => entry.ordinal)).toEqual([1, 2]);
+  expect(records.every((entry) => entry.screenedExcerpt === summary)).toBe(true);
+});
+
+it.each([false, true])('v2 late pre-write revoke denies new/replay (replay=%s) after deferred storage read', async (replay) => {
+  const storage = fakeStorage();
+  Object.assign(storage.data, { version: 1, subscriptions: [], reviewHistory: [], receipts: [], retentionPolicy: 30 });
+  const store = createWorkerStore();
+  const valid = screenedBatch('revoked');
+  if (replay) await store.upsertFindings(valid, 'https://example.com');
+  const snapshot = structuredClone(storage.data);
+  const writes = storage.set.mock.calls.length;
+  let release!: () => void;
+  let authorized = true;
+  storage.get.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => { release = resolve; });
+    return structuredClone(storage.data);
+  });
+  const beforeCommit = vi.fn(async () => authorized);
+  const rejected = expect(store.upsertFindings(valid, 'https://example.com', beforeCommit)).rejects.toThrow('no longer authorized');
+  await vi.waitFor(() => expect(release).toBeDefined());
+  expect(beforeCommit).not.toHaveBeenCalled();
+  authorized = false;
+  release();
+  await rejected;
+  expect(beforeCommit).toHaveBeenCalledTimes(1);
+  expect(storage.data).toEqual(snapshot);
+  expect(storage.set).toHaveBeenCalledTimes(writes);
+});
+
+it('v2 hashing failure never reads/writes storage or yields a successful receipt', async () => {
+  const storage = fakeStorage();
+  const digest = vi.spyOn(crypto.subtle, 'digest').mockRejectedValueOnce(new Error('hash unavailable'));
+  try {
+    await expect(createWorkerStore().upsertFindings(screenedBatch('hash-fail'), 'https://example.com')).rejects.toThrow('hash unavailable');
+    expect(storage.get).not.toHaveBeenCalled();
+    expect(storage.set).not.toHaveBeenCalled();
+  } finally { digest.mockRestore(); }
+});
+
 it('checks confirmation provenance inside the shared queue after queued deletion', async () => {
   const storage = fakeStorage();
   const store = createWorkerStore({ now: () => new Date('2026-09-29T12:00:00.000Z') });

@@ -7,6 +7,27 @@ const requiredCommands = { _execute_action: { suggested_key: { default: 'Ctrl+Sh
 const secretManifestKeys = new Set(['api_key', 'apiKey', 'token', 'secret', 'password']);
 const executableManifestKeys = new Set(['service_worker', 'js']);
 const runtimeAssetExtension = /\.(?:css|html|js|mjs|cjs|json)$/i;
+const scopedTelemetryVersion = '1.1.1-beta.6';
+const scopedTelemetryUrl = 'https://clearchoice-beta-service.daksh07.workers.dev/api/telemetry';
+const allowedWorkerUrls = new Set([
+  scopedTelemetryUrl,
+  'https://help.netflix.com/en/node/407',
+  'https://support.spotify.com/us/article/cancel-premium/',
+  'https://netflix.com',
+  'https://www.netflix.com',
+  'https://spotify.com',
+  'https://www.spotify.com',
+  'http://*/*',
+  'https://*/*',
+]);
+const workerNetworkApiPattern = /\b(?:XMLHttpRequest|WebSocket)\b/;
+const fetchPattern = /\bfetch\b/;
+// Match complete quoted literals (preserving `)` and `\` escapes) plus non-truncated raw URLs;
+// static regex checks cannot prove runtime destinations against arbitrary obfuscation.
+const quotedUrlLiteralPattern = /(["'`])(https?:\/\/(?:\\.|(?!\1)[^\r\n\\])*)\1/gi;
+const unquotedUrlLiteralPattern = /https?:\/\/[^\s"'`<>]+/gi;
+const quotedProtocolRelativePattern = /["'`]\/\/[a-z0-9]/i;
+const directFetchLiteralPattern = /\bfetch\s*\(\s*(["'`])((?:\\.|(?!\1)[^\r\n\\])*)\1(\s*[,)])?/g;
 const forbiddenArtifactPatterns = [
   ['network API', /\b(?:fetch|XMLHttpRequest|WebSocket)\b/],
   ['beacon API', /\bnavigator\s*\.\s*sendBeacon\s*\(/],
@@ -93,9 +114,10 @@ function validateManifest(manifest) {
   if (remoteExecutableError) return remoteExecutableError;
   if (Object.hasOwn(manifest, 'optional_permissions')) return 'optional_permissions is not allowed';
   if (!Array.isArray(manifest.optional_host_permissions) ||
-    manifest.optional_host_permissions.length !== 1 ||
-    manifest.optional_host_permissions[0] !== 'https://*/*') {
-    return 'optional_host_permissions must be exactly ["https://*/*"]';
+    manifest.optional_host_permissions.length !== 2 ||
+    manifest.optional_host_permissions[0] !== 'http://*/*' ||
+    manifest.optional_host_permissions[1] !== 'https://*/*') {
+    return 'optional_host_permissions must be exactly ["http://*/*", "https://*/*"]';
   }
   if (Object.hasOwn(manifest, 'content_scripts')) return 'content_scripts is not allowed';
   if (JSON.stringify(manifest.background) !== JSON.stringify({ service_worker: 'worker.js' })) {
@@ -131,10 +153,36 @@ function archiveAssets(archive) {
   } catch (error) { fail(`unable to read ZIP: ${error.message}`); }
 }
 
-function findForbiddenArtifactPattern(assets) {
+function findForbiddenArtifactPattern(assets, { manifest, isZip, root }) {
+  const rootWorkerPath = isZip ? manifest.background.service_worker : join(root, manifest.background.service_worker);
+  const allowScopedWorkerFetch = manifest.version_name === scopedTelemetryVersion;
   for (const [path, source] of assets) {
+    const isRootWorker = path === rootWorkerPath;
     for (const [label, pattern] of forbiddenArtifactPatterns) {
+      if (label === 'network API' && isRootWorker && allowScopedWorkerFetch) {
+        if (workerNetworkApiPattern.test(source)) return `${path} contains forbidden runtime pattern: ${label}`;
+        continue;
+      }
       if (pattern.test(source)) return `${path} contains forbidden runtime pattern: ${label}`;
+    }
+    if (isRootWorker && allowScopedWorkerFetch) {
+      if (quotedProtocolRelativePattern.test(source)) {
+        return `${path} contains forbidden protocol-relative URL literal`;
+      }
+      const urls = new Set();
+      for (const match of source.matchAll(quotedUrlLiteralPattern)) urls.add(match[2]);
+      for (const url of source.match(unquotedUrlLiteralPattern) ?? []) urls.add(url);
+      for (const url of urls) {
+        if (!allowedWorkerUrls.has(url)) return `${path} contains unallowlisted URL: ${url}`;
+      }
+      for (const match of source.matchAll(directFetchLiteralPattern)) {
+        if (match[2] !== scopedTelemetryUrl || !match[3]) {
+          return `${path} contains forbidden direct fetch target`;
+        }
+      }
+      if (fetchPattern.test(source) && !urls.has(scopedTelemetryUrl)) {
+        return `${path} contains forbidden runtime pattern: network API (fetch without pinned telemetry endpoint)`;
+      }
     }
   }
   return null;
@@ -153,12 +201,12 @@ try { manifest = JSON.parse(manifestSource); } catch (error) { fail(`unable to r
 const manifestError = validateManifest(manifest);
 if (manifestError) fail(manifestError);
 if (isDist || isZip) {
-  const artifactError = findForbiddenArtifactPattern(assets);
+  const artifactError = findForbiddenArtifactPattern(assets, { manifest, isZip, root: argument.path });
   if (artifactError) fail(`artifact policy check failed: ${artifactError}`);
-  for (const asset of [manifest.action.default_popup, 'content.js', manifest.background.service_worker]) {
+  for (const asset of [manifest.action.default_popup, 'onboarding/index.html', 'content.js', manifest.background.service_worker]) {
     const expectedPath = isZip ? asset : join(argument.path, asset);
     const entry = assets.find(([path]) => path === expectedPath);
     if (!entry || !entry[1].trim()) fail(`${asset} is missing or empty`);
   }
-  process.stdout.write(`artifact policy check passed (${isZip ? 'ZIP' : 'dist'}; static package policy only; does not prove all runtime behavior)\n`);
+  process.stdout.write(`artifact policy check passed (${isZip ? 'ZIP' : 'dist'}; static package policy only; static regex checks cannot prove runtime destinations against arbitrary obfuscation)\n`);
 } else process.stdout.write('manifest contract passed\n');

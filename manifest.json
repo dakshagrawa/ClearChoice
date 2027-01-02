@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "ClearChoice",
-  "version": "1.0.0",
-  "version_name": "1.0.0-rc.3",
-  "description": "A local Linux Chromium extension for checkout analysis and subscription tracking.",
+  "version": "1.1.1",
+  "version_name": "1.1.1-beta.6",
+  "description": "A local Chromium and ChromeOS extension for advisory checkout analysis and subscription tracking.",
   "action": {
     "default_popup": "popup/index.html"
   },
@@ -16,6 +16,6 @@
   },
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [],
-  "optional_host_permissions": ["https://*/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "worker.js" }
 }

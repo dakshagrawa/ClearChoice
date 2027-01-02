@@ -1,0 +1,127 @@
+[
+  {
+    "label": "positive",
+    "source": "Cancellation requires contacting support.",
+    "count": 1
+  },
+  {
+    "label": "positive",
+    "source": "Service fee $3.",
+    "count": 1
+  },
+  {
+    "label": "positive",
+    "source": "Offer ends today.",
+    "count": 1
+  },
+  {
+    "label": "positive",
+    "source": "Cancellation requires contacting support. Service fee $3. Offer ends today.",
+    "count": 3
+  },
+  {
+    "label": "positive",
+    "source": "Service fee $3.50. Offer ends today.",
+    "count": 2
+  },
+  {
+    "label": "negative",
+    "source": "",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "No service fee $3.",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Service fee $0.",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Service fee $0.00.",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Service fee 3.",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Service fee $3 is waived.",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Service fee $3 is included.",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Service fee $3. No cancellation is required.",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Cancellation requires contacting support. No service fee applies.",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Service fee $3. Cancellation does not require contacting support.",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "If purchased, service fee $3.",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Another offer ends today.",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "\"Offer ends today.\"",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Offer might end today.",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Offer ends today. Tax is included.",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Cancellation requires contacting support. https://example.invalid",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Service fee $3. person@example.com",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Offer ends today. /account",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Offer ends today.\u2028",
+    "count": 0
+  },
+  {
+    "label": "negative",
+    "source": "Service fee $3. Service fee $4.",
+    "count": 0
+  }
+]

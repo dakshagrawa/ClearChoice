@@ -1,16 +1,22 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
 import { runInNewContext } from 'node:vm';
+import { createDefaultConsentPolicy } from '../src/shared/consent-policy';
 const validate = runInNewContext(await storageValidatorSource(), { Intl, URL });
 import { MIXED_EVIDENCE, WORKFLOW_PREDICATES } from '../scripts/active-tab-qa.mjs';
 import { createManualActiveTabQaMarker, runFinalCheckpoints } from '../scripts/manual-active-tab-qa.mjs';
 import { storageValidatorSource, observePermissionCycle, observeFinalState, observeFinalUi, observeHistorySubscriptions, runHumanStage, runWithCleanup, observeCleanState, observeSiteState, waitForObservation } from '../scripts/manual-qa-stages.mjs';
 
+function sitePolicy(origin, decision, enabled, generation) {
+  return { ...createDefaultConsentPolicy(), global: 'on', generation,
+    sites: { [origin]: { decision, generation } }, grants: { [origin]: { enabled, generation } } };
+}
+
 test('re-enable derives generations and Settings observer rejects partial cleanup and identity changes', async () => {
   const { state, finding, confirmed } = crudFixture();
   const origin = finding.origin;
   state.subscriptions = [confirmed]; // Also prove linked subscriptions survive.
-  state.grantState = { version: 1, sites: { [origin]: { enabled: false, generation: 8 } } };
+  state.grantState = sitePolicy(origin, 'exclude', false, 8);
   const api = cleanApi(state);
   let permitted = false;
   let scripts = [];
@@ -28,11 +34,21 @@ test('re-enable derives generations and Settings observer rejects partial cleanu
   expect((await read('baseline')).passed).toBe(true);
   const script = { id: 'clearchoice-site-b93005a526dc3134fdd360798aad3e73fbb20a3d50c16ebe605a4d4947098925', matches: [origin + '/*'], js: ['content.js'], allFrames: false, persistAcrossSessions: true, world: 'ISOLATED' };
   permitted = true; scripts = [script]; badge = '1';
-  state.grantState.sites[origin] = { enabled: true, generation: 8 };
+  state.grantState = sitePolicy(origin, 'allow', true, 8);
   expect((await read('reenabled')).passed).toBe(false); // Reused generation.
-  state.grantState.sites[origin].generation = 9;
+  state.grantState = sitePolicy(origin, 'allow', true, 9);
   finding.latestSeen = '2026-10-01T00:01:00.000Z';
   expect((await read('reenabled')).passed).toBe(true);
+  const other = 'https://checkout-b.test:123';
+  const enabledPolicy = structuredClone(state.grantState);
+  for (const mutate of [() => { state.grantState.futureSites = 'approve'; },
+    () => { state.grantState.global = 'off'; },
+    () => { state.grantState.sites[other] = { decision: 'exclude', generation: 9 }; },
+    () => { state.grantState.grants[other] = { enabled: true, generation: 1 }; }]) {
+    mutate();
+    expect((await read('reenabled')).passed).toBe(false);
+    state.grantState = structuredClone(enabledPolicy);
+  }
   finding.id = 'f_replaced';
   expect((await read('reenabled')).passed).toBe(false);
   finding.id = 'f_mock';
@@ -42,12 +58,16 @@ test('re-enable derives generations and Settings observer rejects partial cleanu
   expect((await read('before-settings')).passed).toBe(true);
   permitted = false;
   expect((await read('settings-removed')).passed).toBe(false); // Permission alone.
-  state.grantState.sites[origin] = { enabled: false, generation: 10 };
+  state.grantState = sitePolicy(origin, 'legacy-blocked', false, 10);
   expect((await read('settings-removed')).passed).toBe(false); // Script remains.
   scripts = [];
-  expect((await read('settings-removed')).passed).toBe(false); // Badge remains.
+  const unread = await read('settings-removed');
+  expect(unread.passed).toBe(false); // Badge remains.
+  expect(unread).not.toHaveProperty('settingsGeneration');
   badge = '';
-  expect((await read('settings-removed')).passed).toBe(true);
+  const admitted = await read('settings-removed');
+  expect(admitted.passed).toBe(true);
+  expect(admitted.settingsGeneration).toBe(9);
   api.tabs.query = async () => [{ id: 7, url: 'https://checkout-b.test:123/checkout/clean' }];
   expect((await read('settings-removed')).passed).toBe(false);
   api.tabs.query = async () => [{ id: 7 }];
@@ -112,6 +132,65 @@ test('pristine and genuine initialized schemas yield only predicates and counts'
   }
 });
 
+test('serialized clean observer accepts the worker default current consent policy', async () => {
+  const state = { version: 1, reviewHistory: [], subscriptions: [], grantState: createDefaultConsentPolicy() };
+  const observer = runInNewContext(`(() => {
+    const observe = ${observeCleanState.toString()};
+    const url = 'https://checkout-a.test:123/checkout/clean';
+    return { capture: api => observe(api, 'capture', url), compare: api => observe(api, 'compare', url) };
+  })()`);
+  const api = cleanApi(state);
+  const before = await observer.capture(api);
+  expect(before).toEqual({ storageValid: true, historyCount: 0, subscriptionCount: 0, unchanged: true, permissionCount: 0, scriptCount: 0, grantCount: 0, badgeBlank: true });
+  expect(await observer.compare(api)).toEqual(before);
+});
+
+test('serialized clean observer accepts valid betaTelemetry and rejects corrupt betaTelemetry', async () => {
+  const validConsent = {
+    version: 1,
+    build: '1.1.1-beta.6',
+    accepted: true,
+    acceptedAt: '2026-12-30T00:00:00.000Z',
+    installId: '11111111-1111-4111-8111-111111111111',
+  };
+  const state = { version: 1, reviewHistory: [], subscriptions: [], grantState: createDefaultConsentPolicy(), betaTelemetry: validConsent };
+  const observer = runInNewContext(`(() => {
+    const observe = ${observeCleanState.toString()};
+    const url = 'https://checkout-a.test:123/checkout/clean';
+    return { capture: api => observe(api, 'capture', url), compare: api => observe(api, 'compare', url) };
+  })()`);
+  const api = cleanApi(state);
+  const before = await observer.capture(api);
+  expect(before).toEqual({ storageValid: true, historyCount: 0, subscriptionCount: 0, unchanged: true, permissionCount: 0, scriptCount: 0, grantCount: 0, badgeBlank: true });
+  expect(await observer.compare(api)).toEqual(before);
+
+  for (const bad of [
+    null,
+    [],
+    {},
+    { ...validConsent, extra: true },
+    { ...validConsent, version: 2 },
+    { ...validConsent, build: 'bad build!' },
+    { ...validConsent, installId: 'not-a-uuid' },
+    { ...validConsent, accepted: false },
+    { ...validConsent, acceptedAt: 'not-a-date' },
+  ]) {
+    await expect(observer.capture(cleanApi({ ...state, betaTelemetry: bad }))).rejects.toThrow('clean storage schema');
+  }
+});
+
+test('clean observer rejects changed or malformed current consent policy before reading capability', async () => {
+  const origin = 'https://checkout-a.test:123';
+  for (const delta of [{ global: 'on' }, { global: 'off' }, { futureSites: 'approve' }, { generation: 2 },
+    { grants: { [origin]: { enabled: true, generation: 1 } } }, { sites: { [origin]: { decision: 'allow', generation: 1 } } },
+    { grants: [] }, { sites: [] }, { extra: true }, { ['__proto__']: {} }]) {
+    const state = { grantState: { ...createDefaultConsentPolicy(), ...delta } };
+    const api = cleanApi(state);
+    api.permissions.getAll = async () => { throw Error('capability must not be read'); };
+    await expect(observeCleanState(api, 'capture', `${origin}/checkout/clean`, {})).rejects.toThrow('clean storage schema');
+  }
+});
+
 test('browser predicates use genuine API results and fail closed on missing baseline or tab drift', async () => {
   const api = cleanApi({});
   const host = {};
@@ -148,7 +227,7 @@ test('cleanup-only failure is surfaced rather than silently discarded', async ()
 
 test('site readback binds exact permission, grant and script; revoke preserves records without creating subscriptions', async () => {
   const origin = 'https://checkout-a.test:123';
-  const state = { version: 1, reviewHistory: [], subscriptions: [{ id: 'fake-confirmed', merchant: 'Synthetic Mock', amount: '1.00', currency: 'USD', cadence: 'monthly', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }], grantState: { version: 1, sites: {} } };
+  const state = { version: 1, reviewHistory: [], subscriptions: [{ id: 'fake-confirmed', merchant: 'Synthetic Mock', amount: '1.00', currency: 'USD', cadence: 'monthly', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }], grantState: createDefaultConsentPolicy() };
   const api = cleanApi(state);
   const host = {};
   await observeSiteState(api, 'baseline', origin, host, validate);
@@ -157,13 +236,13 @@ test('site readback binds exact permission, grant and script; revoke preserves r
   api.tabs.query = async () => [{ id: 7, url: origin + '/checkout/clean' }];
   api.permissions.getAll = async () => ({ origins: [origin + '/*'] });
   api.permissions.contains = async () => true;
-  state.grantState.sites[origin] = { enabled: true, generation: 1 };
+  state.grantState = sitePolicy(origin, 'allow', true, 1);
   const script = { id: 'clearchoice-site-b93005a526dc3134fdd360798aad3e73fbb20a3d50c16ebe605a4d4947098925', matches: [origin + '/*'], js: ['content.js'], allFrames: false, persistAcrossSessions: true, world: 'ISOLATED' };
   api.scripting.getRegisteredContentScripts = async () => [script];
   expect((await observeSiteState(api, 'enabled', origin, host, validate)).passed).toBe(true);
-  state.grantState.sites[origin].generation = 0;
+  state.grantState.grants[origin].generation = 0;
   await expect(observeSiteState(api, 'enabled', origin, host, validate)).rejects.toThrow('schema');
-  state.grantState.sites[origin].generation = 1;
+  state.grantState.grants[origin].generation = 1;
   api.permissions.getAll = async () => ({ origins: ['https://checkout-b.test:123/*'] });
   expect((await observeSiteState(api, 'enabled', origin, host, validate)).passed).toBe(false);
   api.permissions.getAll = async () => ({ origins: [origin + '/*'] });
@@ -178,7 +257,7 @@ test('site readback binds exact permission, grant and script; revoke preserves r
   expect((await observeSiteState(api, 'positive', origin, host, validate)).passed).toBe(true);
   await observeSiteState(api, 'before-revoke', origin, host, validate);
   expect((await observeSiteState(api, 'revoked', origin, host, validate)).passed).toBe(false);
-  state.grantState.sites[origin] = { enabled: false, generation: 2 };
+  state.grantState = sitePolicy(origin, 'exclude', false, 2);
   api.permissions.getAll = async () => ({ origins: [] });
   api.permissions.contains = async () => false;
   api.scripting.getRegisteredContentScripts = async () => [];
@@ -196,7 +275,7 @@ test('site readback binds exact permission, grant and script; revoke preserves r
 // Synthetic fixtures, never passed to a production mutating loader.
 test('site readback rejects unsupported, incomplete and malformed nested schemas before capture or comparison', async () => {
   const origin = 'https://checkout-a.test:123';
-  const valid = { version: 1, reviewHistory: [], subscriptions: [], retentionPolicy: 30, receipts: [], dismissed: false, grantState: { version: 1, sites: {} } };
+  const valid = { version: 1, reviewHistory: [], subscriptions: [], retentionPolicy: 30, receipts: [], dismissed: false, grantState: createDefaultConsentPolicy() };
   const malformed = [null, [], { ...valid, version: 999 }, { ...valid, subscriptions: [{ id: 'malformed' }] },
     { ...valid, reviewHistory: [{}] }, { ...valid, dismissed: 'false' }, { ...valid, retentionPolicy: 999 },
     { ...valid, receipts: [{}] }, { ...valid, receipts: [{ requestId: 'mock', digest: 'a'.repeat(64), outcome: { ids: ['bad'] } }] },
@@ -204,7 +283,11 @@ test('site readback rejects unsupported, incomplete and malformed nested schemas
     { ...valid, grantState: { version: 999, sites: {} } }, { ...valid, grantState: { version: 1, sites: {}, extra: true } },
     { ...valid, grantState: { version: 1, sites: { [origin]: { enabled: true, generation: 1, extra: true } } } },
     { ...valid, grantState: { version: 1, sites: { [origin]: { enabled: true, generation: 0 } } } },
-    { ...valid, grantState: { version: 1, sites: { 'https://127.0.0.1': { enabled: true, generation: 1 } } } }];
+    { ...valid, grantState: { version: 1, sites: { 'https://127.0.0.1': { enabled: true, generation: 1 } } } },
+    { ...valid, grantState: { ...valid.grantState, futureSites: 'forged' } },
+    { ...valid, grantState: { ...valid.grantState, sites: { [origin]: { decision: 'allow', generation: 1, extra: true } } } },
+    { ...valid, grantState: { ...valid.grantState, grants: { [origin]: { enabled: true, generation: 0 } } } },
+    { ...valid, grantState: { ...valid.grantState, grants: { 'https://127.000.0.1': { enabled: true, generation: 1 } } } }];
   for (const state of malformed) {
     const host = {};
     await expect(observeSiteState(cleanApi(state), 'baseline', origin, host, validate)).rejects.toThrow('schema');
@@ -389,7 +472,7 @@ test('synthetic final readbacks preserve exact source, subscriptions, retention 
   const origin = finding.origin;
   finding.firstSeen = finding.latestSeen = new Date().toISOString();
   finding.status = 'reviewed'; state.subscriptions = [confirmed];
-  state.grantState = { version: 1, sites: { [origin]: { enabled: false, generation: 2 } } };
+  state.grantState = sitePolicy(origin, 'legacy-blocked', false, 2);
   const api = cleanApi(state);
   const url = 'chrome-extension://' + 'a'.repeat(32) + '/worker.js';
   api.runtime = { id: 'a'.repeat(32), getURL: () => url };
@@ -404,7 +487,7 @@ test('synthetic final readbacks preserve exact source, subscriptions, retention 
   expect(await read('unchanged', after)).toBe(true);
   for (const key of ['history', 'subscriptions', 'rest']) expect(await read('unchanged', { ...after, [key]: '0'.repeat(64) })).toBe(false);
   const good = structuredClone(state);
-  for (const mutation of [() => { finding.status = 'needs-review'; }, () => { state.subscriptions.push({ ...confirmed, id: 'extra' }); }, () => { state.retentionPolicy = 30; }, () => { state.grantState.sites[origin].generation++; }]) {
+  for (const mutation of [() => { finding.status = 'needs-review'; }, () => { state.subscriptions.push({ ...confirmed, id: 'extra' }); }, () => { state.retentionPolicy = 30; }, () => { state.grantState.grants[origin].generation++; }, () => { state.grantState.sites[origin].generation++; }]) {
     mutation(); expect(await read('unchanged', after)).toBe(false);
     Object.assign(state, structuredClone(good));
   }

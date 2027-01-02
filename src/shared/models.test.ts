@@ -93,7 +93,7 @@ it('rejects numeric paths and bare query keys in persisted finding excerpts', ()
 });
 
 it.each([
-  { origin: 'http://example.com' }, { origin: 'https://example.com/path' },
+  { origin: 'file:///checkout' }, { origin: 'https://example.com/path' },
   { origin: 'https://example.com?secret=1' }, { origin: 'https://u:p@example.com' },
   { screenedExcerpt: 'card •••• 1234' }, { screenedExcerpt: 'https://example.com/checkout' },
   { screenedExcerpt: 'a'.repeat(161) }, { opaqueFingerprint: 'not-a-digest' },
@@ -103,10 +103,8 @@ it.each([
   expect(isFindingRecord({ ...finding, ...change })).toBe(false);
 });
 
-it('accepts localhost fixtures but not other plaintext origins', () => {
-  expect(isFindingRecord({ ...finding, origin: 'http://localhost:4173' })).toBe(true);
-  expect(isFindingRecord({ ...finding, origin: 'http://127.0.0.1:4173' })).toBe(true);
-  expect(isFindingRecord({ ...finding, origin: 'http://192.168.1.1' })).toBe(false);
+it.each(['http://localhost:4173', 'http://127.0.0.1:4173', 'http://192.168.1.1', 'http://ordinary.test:8080', 'http://[::1]:8080', 'https://xn--bcher-kva.example', 'http://intranet'])('accepts canonical web-origin records without implying consent: %s', (origin) => {
+  expect(isFindingRecord({ ...finding, origin })).toBe(true);
 });
 
 it('accepts the full 500-record history capacity and rejects one more', () => {

@@ -234,8 +234,8 @@ describe('detectPreselectedAddons', () => {
       kind: 'preselected-addon',
       severity: 'notice',
       reason: 'checked-paid-control',
-      title: 'Preselected paid option',
-      explanation: 'This option is already selected and may add a cost. Review it before continuing.',
+      title: 'Currently selected paid option',
+      explanation: 'This option is currently selected and may add a cost. Review it before continuing.',
       evidence: 'Add protection for $5',
     });
   });

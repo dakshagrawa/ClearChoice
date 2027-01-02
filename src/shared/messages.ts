@@ -1,7 +1,10 @@
+import { hasSensitiveEvidence } from '../core/sensitive';
+import { isLiveBatch, isLiveCandidate } from './live-findings';
+import type { LiveBatch, LiveCandidate } from './live-findings';
 import { resolveCancellationGuide } from './guide-catalog';
 import type { CancellationGuideResolution } from './guide-catalog';
-import { FINDING_WIRE_VERSION, isFindingDtoBatch, isValidRequestId } from './finding-dto';
-import type { FindingDto } from './finding-dto';
+import { FINDING_WIRE_VERSION, SCREENED_CANDIDATE_VERSION, MAX_FINDING_BATCH, isScreenedCandidate, isFindingDtoBatch, isValidRequestId } from './finding-dto';
+import type { FindingDto, ScreenedCandidate } from './finding-dto';
 import { isGrantOrigin } from './storage';
 import { isFindingRecord, isRecordIdentifier, isRetentionPolicy, MAX_REVIEW_HISTORY } from './models';
 import type { FindingRecord, RetentionPolicy } from './models';
@@ -63,12 +66,20 @@ export const CLEARCHOICE_SUBMIT = 'CLEARCHOICE_SUBMIT' as const;
 export const CLEARCHOICE_DISMISSED_GET = 'CLEARCHOICE_DISMISSED_GET' as const;
 export const CLEARCHOICE_DISMISSED_SET = 'CLEARCHOICE_DISMISSED_SET' as const;
 
-export interface FindingsBatchRequest {
+export interface LegacyFindingsBatchRequest {
   type: typeof CLEARCHOICE_FINDINGS_BATCH;
   version: typeof FINDING_WIRE_VERSION;
   requestId: string;
   findings: FindingDto[];
 }
+
+export interface ScreenedFindingsBatchRequest {
+  type: typeof CLEARCHOICE_FINDINGS_BATCH;
+  version: typeof SCREENED_CANDIDATE_VERSION;
+  requestId: string;
+  findings: ScreenedCandidate[];
+}
+export type FindingsBatchRequest = LegacyFindingsBatchRequest | ScreenedFindingsBatchRequest;
 
 export interface FindingsChallenge {
   type: typeof CLEARCHOICE_FINDINGS_CHALLENGE;
@@ -100,11 +111,19 @@ export interface AutomaticObservation {
   batch: FindingsBatchRequest;
 }
 
-export function isAutomaticObservation(value: unknown): value is AutomaticObservation {
+export interface AutomaticLiveObservation {
+  type: typeof CLEARCHOICE_AUTO_SUBMIT;
+  version: 2;
+  generation: number;
+  batch: LiveBatch;
+}
+
+export function isAutomaticObservation(value: unknown): value is AutomaticObservation | AutomaticLiveObservation {
   return isRecord(value) && hasExactKeys(value, ['type', 'version', 'generation', 'batch'])
-    && value.type === CLEARCHOICE_AUTO_SUBMIT && value.version === FINDING_WIRE_VERSION
+    && value.type === CLEARCHOICE_AUTO_SUBMIT
     && Number.isSafeInteger(value.generation) && (value.generation as number) > 0
-    && isFindingsBatchRequest(value.batch);
+    && ((value.version === FINDING_WIRE_VERSION && isFindingsBatchRequest(value.batch))
+      || (value.version === 2 && isLiveBatch(value.batch)));
 }
 
 export function isFindingsChallengeResponse(value: unknown): value is { type: typeof CLEARCHOICE_FINDINGS_CHALLENGE_RESPONSE; version: 1; requestId: string; nonce: string } {
@@ -139,8 +158,11 @@ function hasExactKeys(value: Record<string, unknown>, keys: string[]): boolean {
 
 export function isFindingsBatchRequest(value: unknown): value is FindingsBatchRequest {
   if (!isRecord(value) || !hasExactKeys(value, ['type', 'version', 'requestId', 'findings'])) return false;
-  return value.type === CLEARCHOICE_FINDINGS_BATCH && value.version === FINDING_WIRE_VERSION
-    && isValidRequestId(value.requestId) && isFindingDtoBatch(value.findings)
+  if (value.type !== CLEARCHOICE_FINDINGS_BATCH || !isValidRequestId(value.requestId)) return false;
+  if (value.version === FINDING_WIRE_VERSION) return isFindingDtoBatch(value.findings)
+    && value.findings.every((finding) => finding.requestId === value.requestId && !hasSensitiveEvidence(finding.screenedExcerpt));
+  return value.version === SCREENED_CANDIDATE_VERSION && Array.isArray(value.findings)
+    && value.findings.length <= MAX_FINDING_BATCH && value.findings.every(isScreenedCandidate)
     && value.findings.every((finding) => finding.requestId === value.requestId);
 }
 
@@ -164,36 +186,46 @@ export function isReviewListResponse(value: unknown): value is ReviewListRespons
 export const CLEARCHOICE_ANALYZE = 'CLEARCHOICE_ANALYZE' as const;
 export const CLEARCHOICE_RESTORE = 'CLEARCHOICE_RESTORE' as const;
 export const CLEARCHOICE_DISABLE = 'CLEARCHOICE_DISABLE' as const;
+export const CLEARCHOICE_BROWSER_ACCESS_STATUS = 'CLEARCHOICE_BROWSER_ACCESS_STATUS' as const;
+export const CLEARCHOICE_BROWSER_ACCESS_REQUEST = 'CLEARCHOICE_BROWSER_ACCESS_REQUEST' as const;
+// Browser capability only; null means Chrome's current access could not be read.
+export type BrowserAccessResponse = { permitted: boolean | null };
+export function isBrowserAccessResponse(value: unknown): value is BrowserAccessResponse {
+  return isRecord(value) && hasExactKeys(value, ['permitted'])
+    && (typeof value.permitted === 'boolean' || value.permitted === null);
+}
 export const CLEARCHOICE_SITE_STATUS = 'CLEARCHOICE_SITE_STATUS' as const;
 export const CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION = 'CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION' as const;
 export const CLEARCHOICE_SITE_ENABLE = 'CLEARCHOICE_SITE_ENABLE' as const;
 export const CLEARCHOICE_SITE_REVOKE = 'CLEARCHOICE_SITE_REVOKE' as const;
 export type SiteResponse = { ok: true; enabled: boolean; permitted: boolean }
-  | { ok: false; error: 'request-failed' | 'revocation-unsafe' | 'permission-denied' | 'operation-expired' };
+  | { ok: false; error: 'request-failed' | 'revocation-unsafe' | 'permission-denied' | 'operation-expired' | 'beta-consent-required' };
 
 export function isSiteResponse(value: unknown): value is SiteResponse {
   if (!isRecord(value)) return false;
   return (hasExactKeys(value, ['ok', 'enabled', 'permitted']) && value.ok === true
     && typeof value.enabled === 'boolean' && typeof value.permitted === 'boolean')
     || (hasExactKeys(value, ['ok', 'error']) && value.ok === false
-      && (value.error === 'request-failed' || value.error === 'revocation-unsafe' || value.error === 'permission-denied' || value.error === 'operation-expired'));
+      && (value.error === 'request-failed' || value.error === 'revocation-unsafe' || value.error === 'permission-denied' || value.error === 'operation-expired' || value.error === 'beta-consent-required'));
 }
 
 export interface AnalyzeRequest {
   type: typeof CLEARCHOICE_ANALYZE;
-  requestId?: string;
-  nonce?: string;
+  version?: 2;
+  requestId: string;
+  nonce: string;
 }
 
 export interface RestoreRequest {
   type: typeof CLEARCHOICE_RESTORE;
 }
 
-export type ContentRequest = AnalyzeRequest | RestoreRequest | FindingsChallenge | { type: typeof CLEARCHOICE_DISABLE } | { type: typeof CLEARCHOICE_AUTO_START; version: 1; generation: number };
+export type ContentRequest = FileExtractRequest | FileExtractRequestV2 | FileDisplayRequest | { type: typeof CLEARCHOICE_FILE_CLEAR_ALL; version: 1; epoch: number } | AnalyzeRequest | RestoreRequest | FindingsChallenge | { type: typeof CLEARCHOICE_DISABLE } | { type: typeof CLEARCHOICE_AUTO_START; version: 1; generation: number };
 export type AnalyzeResponse =
+  | { ok: true; version: 2; status: 'supported' | 'unsupported-context'; findingCount: number; savedCount: number; pageOnlyCount: number }
   | { ok: true; status: 'supported'; findingCount: number }
   | { ok: true; status: 'unsupported-context'; findingCount: 0 }
-  | { ok: false; error: 'restricted-page' | 'injection-failed' | 'request-failed' };
+  | { ok: false; error: 'restricted-page' | 'injection-failed' | 'request-failed' | 'local-file-unavailable' | 'beta-consent-required' };
 export type RestoreResponse = { ok: true } | { ok: false; error: 'request-failed' };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -201,17 +233,75 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function isContentRequest(value: unknown): value is ContentRequest {
-  return isFindingsChallenge(value) || (isRecord(value)
-    && ((hasExactKeys(value, ['type']) && (value.type === CLEARCHOICE_ANALYZE || value.type === CLEARCHOICE_RESTORE || value.type === CLEARCHOICE_DISABLE))
+  if (isRecord(value) && hasExactKeys(value, ['type', 'version', 'requestId', 'nonce'])
+    && value.type === CLEARCHOICE_ANALYZE && value.version === 2
+    && isValidRequestId(value.requestId) && isValidRequestId(value.nonce)) return true;
+  return isFileExtractRequest(value) || isFileExtractRequestV2(value) || isFileDisplayRequest(value) || isFileClearAll(value) || isFindingsChallenge(value) || (isRecord(value)
+    && ((hasExactKeys(value, ['type']) && (value.type === CLEARCHOICE_RESTORE || value.type === CLEARCHOICE_DISABLE))
       || (hasExactKeys(value, ['type', 'version', 'generation']) && value.type === CLEARCHOICE_AUTO_START
         && value.version === 1 && Number.isSafeInteger(value.generation) && (value.generation as number) > 0)
       || (hasExactKeys(value, ['type', 'requestId', 'nonce']) && value.type === CLEARCHOICE_ANALYZE
         && isValidRequestId(value.requestId) && isValidRequestId(value.nonce))));
 }
 
+import { isConsentPolicy } from './consent-policy';
+import type { ConsentPolicy } from './consent-policy';
+export const CLEARCHOICE_POLICY_GET = 'CLEARCHOICE_POLICY_GET' as const;
+export const CLEARCHOICE_POLICY_SET = 'CLEARCHOICE_POLICY_SET' as const;
+export type PolicyRequest = { type: typeof CLEARCHOICE_POLICY_GET; version: 1 }
+  | { type: typeof CLEARCHOICE_POLICY_SET; version: 1; global: 'on' | 'off' }
+  | { type: typeof CLEARCHOICE_POLICY_SET; version: 1; futureSites: 'ask' | 'approve' };
+export type PolicyResponse = { type: typeof CLEARCHOICE_POLICY_GET; version: 1; policy: ConsentPolicy }
+  | { ok: false; error: 'request-failed' | 'revocation-unsafe' };
+export function isPolicyRequest(value: unknown): value is PolicyRequest {
+  return isRecord(value) && value.version === 1
+    && ((hasExactKeys(value, ['type', 'version']) && value.type === CLEARCHOICE_POLICY_GET)
+      || (value.type === CLEARCHOICE_POLICY_SET
+        && ((hasExactKeys(value, ['type', 'version', 'global']) && (value.global === 'on' || value.global === 'off'))
+          || (hasExactKeys(value, ['type', 'version', 'futureSites']) && (value.futureSites === 'ask' || value.futureSites === 'approve')))));
+}
+export function isPolicyResponse(value: unknown): value is PolicyResponse {
+  if (isRecord(value) && hasExactKeys(value, ['ok', 'error']) && value.ok === false
+    && (value.error === 'request-failed' || value.error === 'revocation-unsafe')) return true;
+  return isRecord(value) && hasExactKeys(value, ['type', 'version', 'policy'])
+    && value.type === CLEARCHOICE_POLICY_GET && value.version === 1 && isConsentPolicy(value.policy);
+}
+
+export const CLEARCHOICE_BETA_CONSENT_GET = 'CLEARCHOICE_BETA_CONSENT_GET' as const;
+export const CLEARCHOICE_BETA_CONSENT_ACCEPT = 'CLEARCHOICE_BETA_CONSENT_ACCEPT' as const;
+export const CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED = 'CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED' as const;
+export type BetaConsentGetRequest = { type: typeof CLEARCHOICE_BETA_CONSENT_GET; version: 1 };
+export type BetaConsentAcceptRequest = { type: typeof CLEARCHOICE_BETA_CONSENT_ACCEPT; version: 1 };
+export type TelemetryFeedbackOpenedRequest = { type: typeof CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED; version: 1 };
+export type BetaConsentGetResponse = { ok: true; enabled: boolean; accepted: boolean; build: string };
+export type BetaConsentAcceptResponse =
+  | { ok: true; accepted: true; build: string }
+  | { ok: false; error: 'request-failed' };
+export type TelemetryFeedbackOpenedResponse = { ok: true };
+export function isBetaConsentGetRequest(value: unknown): value is BetaConsentGetRequest {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version'])
+    && value.type === CLEARCHOICE_BETA_CONSENT_GET && value.version === 1;
+}
+export function isBetaConsentAcceptRequest(value: unknown): value is BetaConsentAcceptRequest {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version'])
+    && value.type === CLEARCHOICE_BETA_CONSENT_ACCEPT && value.version === 1;
+}
+export function isTelemetryFeedbackOpenedRequest(value: unknown): value is TelemetryFeedbackOpenedRequest {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version'])
+    && value.type === CLEARCHOICE_TELEMETRY_FEEDBACK_OPENED && value.version === 1;
+}
+
 export function isWorkerRequest(value: unknown): boolean {
+  if (isBetaConsentGetRequest(value) || isBetaConsentAcceptRequest(value) || isTelemetryFeedbackOpenedRequest(value)) return true;
+  if (isRecord(value) && value.version === 2) {
+    if (hasExactKeys(value, ['type', 'version']) && value.type === CLEARCHOICE_ANALYZE) return true;
+    if (hasExactKeys(value, ['type', 'version', 'nonce', 'batch']) && value.type === CLEARCHOICE_SUBMIT
+      && isValidRequestId(value.nonce) && isLiveBatch(value.batch)) return true;
+  }
+  if (isPolicyRequest(value)) return true;
   if (!isRecord(value)) return false;
-  if (hasExactKeys(value, ['type', 'origin', 'tabId']) && value.type === CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION)
+  if (hasExactKeys(value, ['type']) && (value.type === CLEARCHOICE_BROWSER_ACCESS_STATUS || value.type === CLEARCHOICE_BROWSER_ACCESS_REQUEST)) return true;
+  if (hasExactKeys(value, ['type', 'origin', 'tabId']) && (value.type === CLEARCHOICE_SITE_ENABLE_WITH_PERMISSION || value.type === CLEARCHOICE_SITE_ENABLE))
     return isGrantOrigin(value.origin) && Number.isSafeInteger(value.tabId) && (value.tabId as number) >= 0;
   if (hasExactKeys(value, ['type', 'version']) && value.type === CLEARCHOICE_SUBSCRIPTION_LIST) return value.version === 1;
   if (hasExactKeys(value, ['type', 'version', 'fields']) && value.type === CLEARCHOICE_SUBSCRIPTION_CREATE)
@@ -239,15 +329,144 @@ export function isAnalyzeResponse(value: unknown): value is AnalyzeResponse {
   if (!isRecord(value)) return false;
   if (value.ok === false) {
     return Object.keys(value).length === 2
-      && (value.error === 'restricted-page' || value.error === 'injection-failed' || value.error === 'request-failed');
+      && (value.error === 'restricted-page' || value.error === 'injection-failed' || value.error === 'request-failed' || value.error === 'local-file-unavailable' || value.error === 'beta-consent-required');
   }
   if (value.ok !== true || Object.keys(value).length !== 3) return false;
   return (value.status === 'supported' && typeof value.findingCount === 'number' && Number.isInteger(value.findingCount) && value.findingCount >= 0)
     || (value.status === 'unsupported-context' && value.findingCount === 0);
 }
 
+/** Separate negotiation; the legacy response validator remains exact. */
+export function isLiveAnalyzeResponse(value: unknown): value is AnalyzeResponse {
+  if (!isRecord(value)) return false;
+  if (value.ok === false) return isAnalyzeResponse(value);
+  return hasExactKeys(value, ['ok', 'version', 'status', 'findingCount', 'savedCount', 'pageOnlyCount'])
+    && value.ok === true && value.version === 2
+    && [value.findingCount, value.savedCount, value.pageOnlyCount].every(count => Number.isInteger(count) && (count as number) >= 0 && (count as number) <= MAX_FINDING_BATCH)
+    && (value.savedCount as number) + (value.pageOnlyCount as number) === value.findingCount
+    && (value.status === 'supported' || (value.status === 'unsupported-context' && value.findingCount === 0));
+}
+
 export function isRestoreResponse(value: unknown): value is RestoreResponse {
   return isRecord(value)
     && ((value.ok === true && Object.keys(value).length === 1)
       || (value.ok === false && value.error === 'request-failed' && Object.keys(value).length === 2));
+}
+
+
+// File sessions never enter the persistent finding protocol or the generic worker route.
+export const FILE_SESSION_PORT = 'CLEARCHOICE_FILE_SESSION_V1';
+// Read-only passive keepalive port so an open popup keeps the MV3 worker warm.
+export const POPUP_SESSION_PORT = 'CLEARCHOICE_POPUP_SESSION_V1';
+// Read-only lifetime port so a local file card removes itself when access is revoked or extension reloads.
+export const FILE_CARD_ALIVE_PORT = 'CLEARCHOICE_FILE_CARD_ALIVE_V1';
+export const CLEARCHOICE_FILE_EXTRACT = 'CLEARCHOICE_FILE_EXTRACT' as const;
+export const CLEARCHOICE_FILE_ADMIT = 'CLEARCHOICE_FILE_ADMIT' as const;
+export function isFileAdmission(value: unknown): value is { type: typeof CLEARCHOICE_FILE_ADMIT; version: 1; requestId: string } {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version', 'requestId'])
+    && value.type === CLEARCHOICE_FILE_ADMIT && value.version === 1 && isValidRequestId(value.requestId);
+}
+export const CLEARCHOICE_FILE_VALIDATE = 'CLEARCHOICE_FILE_VALIDATE' as const;
+export function isFileValidation(value: unknown): value is { type: typeof CLEARCHOICE_FILE_VALIDATE; version: 1; requestId: string } {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version', 'requestId'])
+    && value.type === CLEARCHOICE_FILE_VALIDATE && value.version === 1 && isValidRequestId(value.requestId);
+}
+export const CLEARCHOICE_FILE_INVALIDATE = 'CLEARCHOICE_FILE_INVALIDATE' as const;
+export const CLEARCHOICE_FILE_PUBLISH = 'CLEARCHOICE_FILE_PUBLISH' as const;
+export const CLEARCHOICE_FILE_CLEAR = 'CLEARCHOICE_FILE_CLEAR' as const;
+export const CLEARCHOICE_FILE_CLEAR_ALL = 'CLEARCHOICE_FILE_CLEAR_ALL' as const;
+export function isFileClearAll(value: unknown): value is { type: typeof CLEARCHOICE_FILE_CLEAR_ALL; version: 1; epoch: number } {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version', 'epoch']) && value.type === CLEARCHOICE_FILE_CLEAR_ALL && value.version === 1
+    && typeof value.epoch === 'number' && Number.isSafeInteger(value.epoch) && value.epoch > 0;
+}
+export type FileDisplayRequest = { type: typeof CLEARCHOICE_FILE_PUBLISH; version: 1; requestId: string } | { type: typeof CLEARCHOICE_FILE_CLEAR; version: 1; requestId: string };
+export function isFileDisplayRequest(value: unknown): value is FileDisplayRequest {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version', 'requestId']) && value.version === 1
+    && (value.type === CLEARCHOICE_FILE_PUBLISH || value.type === CLEARCHOICE_FILE_CLEAR) && isValidRequestId(value.requestId);
+}
+export type FilePortRequest = { type: 'FILE_PREPARE'; version: 1 }
+  | { type: 'FILE_APPROVE' | 'FILE_REVOKE'; version: 1; intentId: string };
+export type FileExtractRequest = { type: typeof CLEARCHOICE_FILE_EXTRACT; version: 1; requestId: string; epoch: number };
+export function isFilePortRequest(value: unknown): value is FilePortRequest {
+  return isRecord(value) && value.version === 1
+    && ((hasExactKeys(value, ['type', 'version']) && value.type === 'FILE_PREPARE')
+      || (hasExactKeys(value, ['type', 'version', 'intentId'])
+        && (value.type === 'FILE_APPROVE' || value.type === 'FILE_REVOKE')
+        && typeof value.intentId === 'string' && /^[a-f0-9]{32}$/.test(value.intentId)));
+}
+export function isFileExtractRequest(value: unknown): value is FileExtractRequest {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version', 'requestId', 'epoch'])
+    && value.type === CLEARCHOICE_FILE_EXTRACT && value.version === 1 && isValidRequestId(value.requestId)
+    && typeof value.epoch === 'number' && Number.isSafeInteger(value.epoch) && value.epoch >= 0;
+}
+export function isFileInvalidation(value: unknown): value is { type: typeof CLEARCHOICE_FILE_INVALIDATE; version: 1; requestId: string } {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version', 'requestId'])
+    && value.type === CLEARCHOICE_FILE_INVALIDATE && value.version === 1 && isValidRequestId(value.requestId);
+}
+export type FileExtraction = { type: typeof CLEARCHOICE_FILE_EXTRACT; version: 1; requestId: string;
+  status: 'supported' | 'unsupported-context'; batch: ScreenedFindingsBatchRequest };
+// Existing screened-v2 predicates reject URLs/slash paths. File mode additionally
+// rejects complete sources containing backslashes (including Windows/UNC paths).
+export function isFileEvidenceSafe(text: string): boolean { return !text.includes('\\'); }
+export function isFileExtraction(value: unknown): value is FileExtraction {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version', 'requestId', 'status', 'batch'])
+    && value.type === CLEARCHOICE_FILE_EXTRACT && value.version === 1 && isValidRequestId(value.requestId)
+    && (value.status === 'supported' || value.status === 'unsupported-context')
+    && isFindingsBatchRequest(value.batch) && value.batch.version === 2 && value.batch.requestId === value.requestId
+    && value.batch.findings.every(item => isFileEvidenceSafe(item.screenedExcerpt))
+    && (value.status === 'supported' || value.batch.findings.length === 0);
+}
+export type FileFinding = Pick<LiveCandidate, 'kind' | 'reason' | 'screenedExcerpt'>;
+export type FilePortResponse = { type: 'FILE_READY'; version: 1; intentId: string }
+  | { type: 'FILE_CLEAR'; version: 1; status: 'approval-required' | 'file-access-required' | 'unavailable' }
+  | { type: 'FILE_RESULT'; version: 1; intentId: string; status: 'supported' | 'unsupported-context'; findingCount: number; findings: FileFinding[] };
+export function isFilePortResponse(value: unknown): value is FilePortResponse {
+  if (!isRecord(value) || value.version !== 1) return false;
+  if (value.type === 'FILE_CLEAR') return hasExactKeys(value, ['type', 'version', 'status'])
+    && ['approval-required', 'file-access-required', 'unavailable'].includes(value.status as string);
+  if (typeof value.intentId !== 'string' || !/^[a-f0-9]{32}$/.test(value.intentId)) return false;
+  if (value.type === 'FILE_READY') return hasExactKeys(value, ['type', 'version', 'intentId']);
+  return value.type === 'FILE_RESULT' && hasExactKeys(value, ['type', 'version', 'intentId', 'status', 'findingCount', 'findings'])
+    && (value.status === 'supported' || value.status === 'unsupported-context')
+    && Array.isArray(value.findings) && value.findings.length <= MAX_FINDING_BATCH && value.findingCount === value.findings.length
+    && (value.status === 'supported' || value.findingCount === 0)
+    && value.findings.every(item => isRecord(item) && hasExactKeys(item, ['kind', 'reason', 'screenedExcerpt'])
+      && isScreenedCandidate({ ...item, version: 2, requestId: 'file' }) && isFileEvidenceSafe(item.screenedExcerpt as string));
+}
+
+// Separately negotiated file protocol; legacy predicates above remain exact v1.
+export type FilePortRequestV2 = { type: 'FILE_PREPARE'; version: 2 }
+  | { type: 'FILE_APPROVE' | 'FILE_REVOKE'; version: 2; intentId: string };
+export type FileExtractRequestV2 = { type: typeof CLEARCHOICE_FILE_EXTRACT; version: 2; requestId: string; epoch: number };
+export type FileExtractionV2 = { type: typeof CLEARCHOICE_FILE_EXTRACT; version: 2; requestId: string; status: 'supported' | 'unsupported-context'; batch: LiveBatch };
+export type FilePortResponseV2 = { type: 'FILE_READY'; version: 2; intentId: string }
+  | { type: 'FILE_CLEAR'; version: 2; status: 'approval-required' | 'file-access-required' | 'unavailable' }
+  | { type: 'FILE_RESULT'; version: 2; intentId: string; status: 'supported' | 'unsupported-context'; findingCount: number; findings: FileFinding[] };
+export function isFilePortRequestV2(value: unknown): value is FilePortRequestV2 {
+  return isRecord(value) && value.version === 2 && ((hasExactKeys(value, ['type', 'version']) && value.type === 'FILE_PREPARE')
+    || (hasExactKeys(value, ['type', 'version', 'intentId']) && (value.type === 'FILE_APPROVE' || value.type === 'FILE_REVOKE')
+      && typeof value.intentId === 'string' && /^[a-f0-9]{32}$/.test(value.intentId)));
+}
+export function isFileExtractRequestV2(value: unknown): value is FileExtractRequestV2 {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version', 'requestId', 'epoch']) && value.type === CLEARCHOICE_FILE_EXTRACT
+    && value.version === 2 && isValidRequestId(value.requestId) && typeof value.epoch === 'number' && Number.isSafeInteger(value.epoch) && value.epoch >= 0;
+}
+export function isFileExtractionV2(value: unknown): value is FileExtractionV2 {
+  return isRecord(value) && hasExactKeys(value, ['type', 'version', 'requestId', 'status', 'batch']) && value.type === CLEARCHOICE_FILE_EXTRACT
+    && value.version === 2 && isValidRequestId(value.requestId) && (value.status === 'supported' || value.status === 'unsupported-context')
+    && isLiveBatch(value.batch) && value.batch.requestId === value.requestId
+    && value.batch.findings.every(item => isFileEvidenceSafe(item.screenedExcerpt))
+    && (value.status === 'supported' || value.batch.findings.length === 0);
+}
+export function isFilePortResponseV2(value: unknown): value is FilePortResponseV2 {
+  if (!isRecord(value) || value.version !== 2) return false;
+  if (value.type === 'FILE_CLEAR') return hasExactKeys(value, ['type', 'version', 'status']) && ['approval-required', 'file-access-required', 'unavailable'].includes(value.status as string);
+  if (typeof value.intentId !== 'string' || !/^[a-f0-9]{32}$/.test(value.intentId)) return false;
+  if (value.type === 'FILE_READY') return hasExactKeys(value, ['type', 'version', 'intentId']);
+  return value.type === 'FILE_RESULT' && hasExactKeys(value, ['type', 'version', 'intentId', 'status', 'findingCount', 'findings'])
+    && (value.status === 'supported' || value.status === 'unsupported-context') && Array.isArray(value.findings)
+    && value.findings.length <= MAX_FINDING_BATCH && value.findingCount === value.findings.length
+    && (value.status === 'supported' || value.findingCount === 0)
+    && Array.from(value.findings).every(item => isRecord(item) && hasExactKeys(item, ['kind', 'reason', 'screenedExcerpt'])
+      && isLiveCandidate({ ...item, version: 3, requestId: 'file' }) && isFileEvidenceSafe(item.screenedExcerpt as string));
 }

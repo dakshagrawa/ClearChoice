@@ -3,41 +3,42 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import { generateManifest } from '../scripts/build-manifest.mjs';
+import { readCandidateVersionMapping } from '../scripts/release-artifact.mjs';
 
 const repositoryRoot = resolve(process.cwd());
-const candidatePackageVersion = '1.0.0-rc.3';
-const candidateChromeVersion = '1.0.0';
+const historicalPolicy = { packageVersion: '1.0.0-rc.3', chromeVersion: '1.0.0', optionalOrigins: ['https://*/*'] };
+const testerPolicy = { packageVersion: '1.1.1-beta.6', chromeVersion: '1.1.1', optionalOrigins: ['http://*/*', 'https://*/*'] };
 const chromeVersionPattern = /^\d+(?:\.\d+){0,3}$/;
 const betaPermissions = ['activeTab', 'scripting', 'storage'];
 const betaCommands = { _execute_action: { suggested_key: { default: 'Ctrl+Shift+Y' } } };
 
-function betaManifest() {
+function betaManifest(policy = historicalPolicy) {
   return {
     manifest_version: 3,
     name: 'ClearChoice',
-    version: candidateChromeVersion,
-    version_name: candidatePackageVersion,
+    version: policy.chromeVersion,
+    version_name: policy.packageVersion,
     description: 'Private beta popup.',
     action: { default_popup: 'popup/index.html' },
     commands: structuredClone(betaCommands),
     permissions: [...betaPermissions],
     host_permissions: [],
-    optional_host_permissions: ['https://*/*'],
+    optional_host_permissions: [...policy.optionalOrigins],
     background: { service_worker: 'worker.js' },
   };
 }
 
-function assertBetaManifestPolicy(manifest) {
+function assertBetaManifestPolicy(manifest, policy = historicalPolicy) {
   expect(manifest.version).toMatch(chromeVersionPattern);
-  expect(manifest.version).toBe(candidateChromeVersion);
-  expect(manifest.version_name).toBe(candidatePackageVersion);
+  expect(manifest.version).toBe(policy.chromeVersion);
+  expect(manifest.version_name).toBe(policy.packageVersion);
   expect(manifest.permissions).toEqual(betaPermissions);
   expect(manifest.commands).toEqual(betaCommands);
   expect(new Set(manifest.permissions)).toHaveLength(betaPermissions.length);
   expect(manifest.host_permissions).toEqual([]);
   expect(manifest).not.toHaveProperty('content_scripts');
   expect(manifest).not.toHaveProperty('optional_permissions');
-  expect(manifest.optional_host_permissions).toEqual(['https://*/*']);
+  expect(manifest.optional_host_permissions).toEqual(policy.optionalOrigins);
   expect(manifest.background).toEqual({ service_worker: 'worker.js' });
   expect(manifest).not.toHaveProperty('externally_connectable');
   expect(JSON.stringify(manifest)).not.toMatch(/<all_urls>|(?:import|importScripts)\s*\(?\s*["']https?:\/\//i);
@@ -74,20 +75,42 @@ test.each([
   ['externally connectable', (manifest) => { manifest.externally_connectable = { matches: ['https://example.test/*'] }; }],
   ['remote executable', (manifest) => { manifest.background = { service_worker: 'https://example.test/worker.js' }; }],
 ])('rejects %s', (_label, mutate) => {
-  const manifest = betaManifest();
-  mutate(manifest);
-  expect(() => assertBetaManifestPolicy(manifest)).toThrow();
+  for (const policy of [historicalPolicy, testerPolicy]) {
+    const manifest = betaManifest(policy);
+    mutate(manifest);
+    expect(() => assertBetaManifestPolicy(manifest, policy)).toThrow();
+  }
 });
 
 test('source and generated manifests conform to the private-beta policy', () => {
   const sourceManifest = JSON.parse(readFileSync(resolve(repositoryRoot, 'manifest.json'), 'utf8'));
   const sourcePackage = JSON.parse(readFileSync(resolve(repositoryRoot, 'package.json'), 'utf8'));
-  assertBetaManifestPolicy(sourceManifest);
+  assertBetaManifestPolicy(sourceManifest, testerPolicy);
   const generatedManifest = generateManifest({ mode: 'release' });
-  assertBetaManifestPolicy(generatedManifest);
-  expect(sourcePackage.version).toBe(candidatePackageVersion);
-  expect(sourceManifest.version).toBe(candidateChromeVersion);
-  expect(sourceManifest.version_name).toBe(candidatePackageVersion);
-  expect(generatedManifest.version).toBe(candidateChromeVersion);
-  expect(generatedManifest.version_name).toBe(candidatePackageVersion);
+  assertBetaManifestPolicy(generatedManifest, testerPolicy);
+  expect(sourcePackage.version).toBe(testerPolicy.packageVersion);
+  expect(sourceManifest.version).toBe(testerPolicy.chromeVersion);
+  expect(sourceManifest.version_name).toBe(testerPolicy.packageVersion);
+  expect(generatedManifest.version).toBe(testerPolicy.chromeVersion);
+  expect(generatedManifest.version_name).toBe(testerPolicy.packageVersion);
+});
+
+test('tester candidate requires both optional web schemes but no mandatory host or static script', () => {
+  assertBetaManifestPolicy(betaManifest(testerPolicy), testerPolicy);
+  for (const scheme of testerPolicy.optionalOrigins) {
+    const manifest = betaManifest(testerPolicy);
+    manifest.optional_host_permissions = manifest.optional_host_permissions.filter((origin) => origin !== scheme);
+    expect(() => assertBetaManifestPolicy(manifest, testerPolicy)).toThrow();
+  }
+});
+
+test('release mapping agrees with both package-lock versions and the pinned tester identity', () => {
+  const lock = JSON.parse(readFileSync(resolve(repositoryRoot, 'package-lock.json'), 'utf8'));
+  expect(lock.version).toBe(testerPolicy.packageVersion);
+  expect(lock.packages[''].version).toBe(testerPolicy.packageVersion);
+  expect(readCandidateVersionMapping(repositoryRoot)).toEqual({
+    packageVersion: testerPolicy.packageVersion,
+    manifestVersion: testerPolicy.chromeVersion,
+    manifestVersionName: testerPolicy.packageVersion,
+  });
 });

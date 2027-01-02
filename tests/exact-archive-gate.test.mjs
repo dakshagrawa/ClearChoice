@@ -3,13 +3,13 @@ import { Buffer } from 'node:buffer';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { expect, test } from 'vitest';
 import * as artifacts from '../scripts/release-artifact.mjs';
 import { sha256, WORKFLOW_PREDICATES, MIXED_EVIDENCE } from '../scripts/active-tab-qa.mjs';
 
-const scratch = '/home/daksh/.hermes/cache/scratch';
 function fixture(run) {
-  const dir = mkdtempSync(resolve(scratch, 'exact-archive-test-'));
+  const dir = mkdtempSync(resolve(tmpdir(), 'exact-archive-test-'));
   const root = resolve(dir, 'repo');
   mkdirSync(root);
   cpSync(resolve('scripts'), resolve(root, 'scripts'), { recursive: true });
@@ -18,10 +18,12 @@ function fixture(run) {
   for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=Test', '-c', 'user.email=test@invalid', 'commit', '-qm', 'test fixture']]) execFileSync('git', args, { cwd: root });
   const assets = resolve(dir, 'assets');
   mkdirSync(resolve(assets, 'popup'), { recursive: true });
+  mkdirSync(resolve(assets, 'onboarding'), { recursive: true });
   execFileSync(process.execPath, ['scripts/build-manifest.mjs', '--release', '--output', resolve(assets, 'manifest.json')], { cwd: root });
   writeFileSync(resolve(assets, 'content.js'), 'void 0;');
   writeFileSync(resolve(assets, 'worker.js'), 'void 0;');
   writeFileSync(resolve(assets, 'popup/index.html'), '<html>fixture</html>');
+  writeFileSync(resolve(assets, 'onboarding/index.html'), '<html>onboarding fixture</html>');
   const archive = artifacts.unpackedArchivePath(root);
   execFileSync('zip', ['-qr', archive, '.'], { cwd: assets });
   const expected = {
@@ -128,4 +130,25 @@ test('archive preparation stays bound to opened bytes across parent symlink repl
     expect(candidate.archiveSha256).toBe(expected.archiveSha256);
     expect(sha256(readFileSync(resolve(candidate.extensionPath, 'manifest.json')))).toBe(expected.manifestSha256);
   } finally { candidate.cleanup(); }
+}));
+
+test('packaged manifest verifier admits only the exact optional tester web scope', () => fixture(({ dir, root }) => {
+  const source = JSON.parse(readFileSync(resolve(root, 'manifest.json'), 'utf8'));
+  const target = resolve(dir, 'manifest-policy-control.json');
+  const verify = (manifest) => {
+    writeFileSync(target, JSON.stringify(manifest));
+    return spawnSync(process.execPath, ['scripts/verify-package.mjs', '--manifest', target], { cwd: root, encoding: 'utf8' });
+  };
+  const admitted = verify(source);
+  expect(admitted.stderr).toBe('');
+  expect(admitted.status).toBe(0);
+  for (const optional_host_permissions of [undefined, ['http://*/*'], ['https://*/*'], ['<all_urls>'],
+    ['http://*/*', '<all_urls>'], ['http://*/*', 'https://*/*', 'file:///*'], ['https://*/*', 'http://*/*']]) {
+    const denied = verify({ ...source, optional_host_permissions });
+    expect(denied.status).not.toBe(0);
+    expect(denied.stderr).toContain('optional_host_permissions');
+  }
+  for (const policy of [{ host_permissions: ['http://*/*'] }, { content_scripts: [{ matches: ['http://*/*'], js: ['content.js'] }] }]) {
+    expect(verify({ ...source, ...policy }).status).not.toBe(0);
+  }
 }));

@@ -1,5 +1,6 @@
 import { normalizeVisibleText } from '../core/normalize';
-import { hasSensitiveDisplayData } from '../core/sensitive';
+import { hasSensitiveDisplayData, hasSensitiveEvidence, hasSensitiveSourceEvidence } from '../core/sensitive';
+import { buildStructuredSummary, isStructuredSummary } from '../core/structured-summary';
 import type { Finding, FindingKind, FindingReason } from '../core/types';
 
 export const FINDING_WIRE_VERSION = 1 as const;
@@ -66,19 +67,53 @@ export function isFindingDto(value: unknown): value is FindingDto {
     && !hasUnsafeUrlText(excerpt) && !hasSensitiveDisplayData(excerpt);
 }
 
-/** Fingerprinting belongs to the content-side batch producer (Task 3), not this DTO. */
+export const SCREENED_CANDIDATE_VERSION = 2 as const;
+export type ScreenedCandidate = Pick<FindingDto, 'requestId' | 'kind' | 'reason' | 'screenedExcerpt'> & {
+  version: typeof SCREENED_CANDIDATE_VERSION;
+};
+
+/** Reuse every legacy excerpt predicate without accepting legacy identity fields. */
+export function isScreenedCandidate(value: unknown): value is ScreenedCandidate {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const dto = value as Record<string, unknown>;
+  const keys = ['version', 'requestId', 'kind', 'reason', 'screenedExcerpt'];
+  return Object.keys(dto).length === keys.length && keys.every((key) => Object.hasOwn(dto, key))
+    && dto.version === SCREENED_CANDIDATE_VERSION
+    && isFindingDto({ ...dto, version: FINDING_WIRE_VERSION, opaqueFingerprint: '0'.repeat(64), ordinal: 1 })
+    && typeof dto.screenedExcerpt === 'string' && !hasSensitiveEvidence(dto.screenedExcerpt)
+    && isStructuredSummary(dto.screenedExcerpt, dto.kind as FindingKind, dto.reason as FindingReason);
+}
+
+/** Screen full source and truncated excerpt first, then emit only a fixed structured summary. */
+export function toScreenedCandidate(raw: Finding, requestId: string): ScreenedCandidate | null {
+  if (typeof raw.evidence !== 'string' || hasSensitiveSourceEvidence(raw.evidence)) return null;
+  const dto = toFindingDto(raw, requestId, 1, '0'.repeat(64));
+  if (!dto) return null;
+  const normalized = normalizeVisibleText(raw.evidence);
+  if (hasSensitiveSourceEvidence(normalized)) return null;
+  const candidate: ScreenedCandidate = {
+    version: SCREENED_CANDIDATE_VERSION,
+    requestId: dto.requestId,
+    kind: dto.kind,
+    reason: dto.reason,
+    screenedExcerpt: buildStructuredSummary(dto.kind, dto.reason, normalized),
+  };
+  return isScreenedCandidate(candidate) ? candidate : null;
+}
+
+/** Legacy caller supplies identity; the worker independently authenticates it. */
 export function toFindingDto(raw: Finding, requestId: string, ordinal: number, opaqueFingerprint: string): FindingDto | null {
   if (typeof raw.evidence !== 'string' || hasUnsafeControl(raw.evidence)
-    || hasUnsafeUrlText(raw.evidence) || hasSensitiveDisplayData(raw.evidence)) return null;
+    || hasUnsafeUrlText(raw.evidence) || hasSensitiveEvidence(raw.evidence)) return null;
   const normalized = normalizeVisibleText(raw.evidence);
-  if (normalized.length === 0 || hasUnsafeUrlText(normalized) || hasSensitiveDisplayData(normalized)) return null;
+  if (normalized.length === 0 || hasUnsafeUrlText(normalized) || hasSensitiveEvidence(normalized)) return null;
   const candidate = {
     version: FINDING_WIRE_VERSION,
     requestId, kind: raw.kind, reason: raw.reason,
     screenedExcerpt: normalized.slice(0, MAX_EXCERPT_LENGTH).trim(),
     opaqueFingerprint, ordinal,
   };
-  return isFindingDto(candidate) ? candidate : null;
+  return isFindingDto(candidate) && !hasSensitiveEvidence(candidate.screenedExcerpt) ? candidate : null;
 }
 
 export function isFindingDtoBatch(value: unknown): value is FindingDto[] {

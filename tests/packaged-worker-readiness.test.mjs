@@ -13,7 +13,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 function fixture({ workers = [], send = async () => ({ ok: false, error: 'request-failed' }), create, navigate } = {}) {
   const context = new EventEmitter();
   const messages = [];
-  vi.stubGlobal('chrome', { runtime: { id, getManifest: () => ({ background: { service_worker: 'worker.js' } }), sendMessage: message => { messages.push(message); return send(message); } } });
+  vi.stubGlobal('chrome', { storage: { local: { get: async () => ({}) } }, runtime: { id, getManifest: () => ({ background: { service_worker: 'worker.js' } }), sendMessage: message => { messages.push(message); return send(message); } } });
   const worker = (url = exact, evaluate = async (fn, arg) => fn(arg)) => ({ url: () => url, evaluate });
   const page = { goto: vi.fn(async url => { expect(url).toBe(`chrome-extension://${id}/manifest.json`); await navigate?.(); }), evaluate: async (fn, arg) => fn(arg), close: vi.fn(async () => {}) };
   context.serviceWorkers = () => workers;
@@ -27,6 +27,17 @@ function clean(f) {
   expect(f.page.close).toHaveBeenCalledTimes(1);
   expect(vi.getTimerCount()).toBe(0);
 }
+
+test.each(['rejected', 'invalid-api', 'pending'])('distinguishes worker evaluation %s without exposing errors or changing the deadline', async mode => {
+  const f = fixture();
+  f.context.serviceWorkers = () => [f.worker(exact, mode === 'rejected' ? async () => { throw Error('SECRET'); } : mode === 'invalid-api' ? async () => false : () => new Promise(() => {}))];
+  const result = ready(f.context, id, 100).catch(error => error.message);
+  await vi.advanceTimersByTimeAsync(100);
+  const message = await result;
+  expect(message).toContain(`"workerEvaluation":"${mode}"`);
+  expect(message).not.toContain('SECRET');
+  clean(f);
+});
 
 test('existing exact worker still requires a genuine API and read-only transport handshake', async () => {
   const f = fixture(); const w = f.worker(); f.context.serviceWorkers = () => [w];
@@ -131,6 +142,30 @@ test.each(['wrong-id', 'missing-api', 'wrong-background'])('checks the worker ru
   const outcome = ready(f.context, id, 100).then(() => 'unexpected-success', error => error.message);
   await vi.advanceTimersByTimeAsync(100);
   expect(await outcome).toContain('"workerLoaded":false'); clean(f);
+});
+
+test.each(['runtimeidMatches', 'getManifestAPI', 'sendMessageAPI', 'storageAPI', 'backgroundMatches'])('reports only the exact failed boolean predicate: %s', async key => {
+  const f = fixture();
+  const predicates = { runtimeidMatches: true, getManifestAPI: true, sendMessageAPI: true, storageAPI: true, backgroundMatches: true, [key]: false, payload: 'SECRET' };
+  f.context.serviceWorkers = () => [f.worker(exact, async () => predicates)];
+  const outcome = ready(f.context, id, 100).catch(error => error.message);
+  await vi.advanceTimersByTimeAsync(100);
+  const message = await outcome;
+  const diagnostic = JSON.parse(message.slice(message.indexOf('{')));
+  expect(diagnostic.workerEvaluation).toBe('invalid-api');
+  expect(diagnostic.workerPredicates).toEqual(Object.fromEntries(['runtimeidMatches', 'getManifestAPI', 'sendMessageAPI', 'storageAPI', 'backgroundMatches'].map(name => [name, name !== key])));
+  expect(message).not.toMatch(/SECRET|payload/);
+  clean(f);
+});
+
+test('a later valid worker event cannot conceal an invalid exact worker evaluation', async () => {
+  const f = fixture();
+  f.context.serviceWorkers = () => [f.worker(exact, async () => ({ runtimeidMatches: false }))];
+  const outcome = ready(f.context, id, 100).catch(error => error.message);
+  await vi.advanceTimersByTimeAsync(20);
+  f.context.emit('serviceworker', f.worker());
+  expect(await outcome).toContain('"workerEvaluation":"invalid-api"');
+  clean(f);
 });
 
 test('observes a late rejected sendMessage after the bounded handshake expires', async () => {

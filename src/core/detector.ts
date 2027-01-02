@@ -1,106 +1,110 @@
-import { dedupeNestedTextFindings, makeFinding } from './dedupe';
-import { cssPath, hasContentEditableAncestor, hasHiddenAncestor, isElementVisible, normalizeVisibleText } from './normalize';
-import { hasSensitiveDisplayData } from './sensitive';
-import type { Finding, FindingReason, Severity } from './types';
+import { recordSources } from './source-provenance';
+import { makeFinding } from './dedupe';
+import { hasSensitiveEvidence, hasSensitiveSourceEvidence } from './sensitive';
+import { hasUnsafeFindingEvidenceUrlText } from '../shared/finding-evidence-safety';
+import { billingReason, hasLiteralPositiveAmount } from './checkout-billing';
+import { indexCheckout, type CheckoutIndex } from './checkout-selection-index';
+import { selectedOffers } from './checkout-selection';
+import type { Finding } from './types';
 
 const RECURRING_SELECTOR = 'form, section, aside, label, p, span, div, li';
-const priceCadenceSignal = /[$€£]\s*\d+(?:[.,]\d{1,2})?\s*(?:\/|per\s+)(?:month|week|year)/i;
-const renewalSignal = /\b(?:billed|charged|renews?\s+automatically)\b[^.]{0,80}\b(?:every|monthly|weekly|annually|yearly|month|week|year)\b/i;
-const subscriptionSignal = /\b(?:subscription|recurring payment|auto-renew)\b/i;
-const paidSignal = /(?:[$€£]\s*\d+(?:[.,]\d{1,2})?|\b(?:paid|premium|protection|membership)\b)/i;
-
 const recurringTitle = 'Possible recurring charge';
-const recurringExplanation =
-  'This page includes language that may describe a charge that repeats. Check the schedule and amount before continuing.';
-const addonTitle = 'Preselected paid option';
-const addonExplanation =
-  'This option is already selected and may add a cost. Review it before continuing.';
+const recurringExplanation = 'This page includes language that may describe a charge that repeats. Check the schedule and amount before continuing.';
 
-function visibleText(element: Element): string {
-  if (hasContentEditableAncestor(element) || hasHiddenAncestor(element)) return '';
-
-  const text = Array.from(element.childNodes)
-    .map((node) => {
-      if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
-      if (node instanceof Element && !isExcludedTextElement(node)) return visibleText(node);
-      return '';
-    })
-    .join(' ');
-
-  return normalizeVisibleText(text);
+/** Internal per-scan records; elements never enter transport or storage. */
+export function recurringRecords(
+  root: Element,
+  index: CheckoutIndex = indexCheckout(root),
+  withheld?: ReadonlySet<Element>,
+): { finding: Finding; element: Element }[] {
+  if (!index.valid) return [];
+  const matching = new Map<number, NonNullable<ReturnType<typeof billingReason>>>();
+  index.nodes.forEach((node, i) => {
+    if (!node.element.matches(RECURRING_SELECTOR) || !node.text || hasSensitiveEvidence(node.text)) return;
+    const match = billingReason(node.text); if (match) matching.set(i, match);
+  });
+  // Keep a privacy-clean <p> intact when its only matching descendants are inline <span>s
+  // representing a single offer (no withheld #757 descendants, no extra URLs/terms text,
+  // and at most one priced matching span). If a <p> itself contains sensitive evidence,
+  // also withhold its inline <span> children.
+  const paragraphWithNonSpanMatch = new Set<number>();
+  const paragraphWithSpanMatch = new Map<number, number[]>();
+  const paragraphWithWithheldDescendant = new Set<number>();
+  const sensitiveParagraphs = new Set<number>();
+  index.nodes.forEach((node, i) => {
+    if (node.element.tagName === 'P' && node.text && hasSensitiveEvidence(node.text)) {
+      sensitiveParagraphs.add(i);
+    }
+    if (withheld?.has(node.element)) {
+      let parent = node.parent;
+      while (parent >= 0) {
+        if (index.nodes[parent].element.tagName === 'P') paragraphWithWithheldDescendant.add(parent);
+        parent = index.nodes[parent].parent;
+      }
+    }
+  });
+  const suppressedByParagraph = new Set<number>();
+  for (const j of matching.keys()) {
+    const isSpan = index.nodes[j].element.tagName === 'SPAN';
+    let parent = index.nodes[j].parent;
+    while (parent >= 0) {
+      if (index.nodes[parent].element.tagName === 'P') {
+        if (isSpan && sensitiveParagraphs.has(parent)) {
+          suppressedByParagraph.add(j);
+        } else if (matching.has(parent)) {
+          if (isSpan) {
+            const list = paragraphWithSpanMatch.get(parent);
+            if (list) list.push(j); else paragraphWithSpanMatch.set(parent, [j]);
+          } else {
+            paragraphWithNonSpanMatch.add(parent);
+          }
+        }
+      }
+      parent = index.nodes[parent].parent;
+    }
+  }
+  for (const [paragraph, spans] of paragraphWithSpanMatch) {
+    const pNode = index.nodes[paragraph];
+    const pricedSpanCount = spans.filter((j) => hasLiteralPositiveAmount(index.nodes[j].text)).length;
+    const safeToPromote = !paragraphWithNonSpanMatch.has(paragraph)
+      && !paragraphWithWithheldDescendant.has(paragraph)
+      && pNode.raw !== null
+      && !hasSensitiveSourceEvidence(pNode.raw, true)
+      && !hasUnsafeFindingEvidenceUrlText(pNode.text)
+      && pricedSpanCount <= 1;
+    if (safeToPromote) {
+      for (const j of spans) suppressedByParagraph.add(j);
+    } else {
+      // Do not drop clean inline spans when parent paragraph fails promotion safety.
+      suppressedByParagraph.add(paragraph);
+    }
+  }
+  for (const j of suppressedByParagraph) matching.delete(j);
+  const hasMatchingChild = new Set<number>();
+  for (const i of matching.keys()) {
+    let parent = index.nodes[i].parent;
+    while (parent >= 0) { hasMatchingChild.add(parent); parent = index.nodes[parent].parent; }
+  }
+  const records = Array.from(matching, ([i, match]) => ({ i, match }))
+    .filter(({ i }) => !hasMatchingChild.has(i))
+    .map(({ i, match }) => {
+      const node = index.nodes[i];
+      return { element: node.element, finding: recordSources(makeFinding('recurring-charge', match.reason, match.severity, recurringTitle, recurringExplanation, node.text, node.path), [node.raw], [node.element]) };
+    });
+  return records;
 }
-
-function isExcludedTextElement(element: Element): boolean {
-  return element.matches('script, style, template, input, textarea, select, option, [contenteditable]');
-}
-
-function elementsIncludingRoot(root: Element, selector: string): Element[] {
-  return [
-    ...(root.matches(selector) ? [root] : []),
-    ...Array.from(root.querySelectorAll(selector)),
-  ];
-}
-
-function ignored(control: HTMLInputElement): boolean {
-  return Boolean(control.closest('[data-clearchoice-ignore]'));
-}
-
-function controlLabel(control: HTMLInputElement): HTMLLabelElement | null {
-  if (control.labels?.length) return control.labels[0] ?? null;
-  return control.closest('label');
-}
-
-function recurringReason(evidence: string): { reason: FindingReason; severity: Severity } | null {
-  if (priceCadenceSignal.test(evidence)) return { reason: 'price-cadence', severity: 'notice' };
-  if (renewalSignal.test(evidence)) return { reason: 'renewal-language', severity: 'notice' };
-  if (subscriptionSignal.test(evidence)) return { reason: 'subscription-language', severity: 'info' };
-  return null;
-}
-
-function inDomOrder(left: Element, right: Element): number {
-  if (left === right) return 0;
-  return left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
-}
-
 export function detectRecurringCharges(root: Element): Finding[] {
-  const candidates = elementsIncludingRoot(root, RECURRING_SELECTOR)
-    .filter((element) => !isExcludedTextElement(element))
-    .filter(isElementVisible)
-    .map((element) => ({ element, evidence: visibleText(element) }))
-    .filter(({ evidence }) => !hasSensitiveDisplayData(evidence))
-    .map(({ element, evidence }) => ({ element, evidence, match: recurringReason(evidence) }))
-    .filter((candidate): candidate is { element: Element; evidence: string; match: { reason: FindingReason; severity: Severity } } => candidate.match !== null)
-    .sort((left, right) => inDomOrder(left.element, right.element));
-
-  return dedupeNestedTextFindings(candidates
-    .filter(({ element }) => !candidates.some((candidate) => element !== candidate.element && element.contains(candidate.element)))
-    .map(({ element, evidence, match }) => makeFinding(
-      'recurring-charge',
-      match.reason,
-      match.severity,
-      recurringTitle,
-      recurringExplanation,
-      evidence,
-      cssPath(element),
-    )));
+  return recurringRecords(root).map(({ finding }) => finding);
+}
+export function detectPreselectedAddons(root: Element): Finding[] {
+  return selectedOffers(root).map(({ finding }) => finding);
 }
 
-export function detectPreselectedAddons(root: Element): Finding[] {
-  return Array.from(root.querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]'))
-    .filter((control) => control.checked && control.type !== 'hidden' && !ignored(control) && !hasHiddenAncestor(control))
-    .map((control) => ({ control, label: controlLabel(control) }))
-    .filter((item): item is { control: HTMLInputElement; label: HTMLLabelElement } => item.label !== null)
-    .filter(({ label }) => isElementVisible(label))
-    .map(({ control, label }) => ({ control, evidence: visibleText(label) }))
-    .filter(({ evidence }) => !hasSensitiveDisplayData(evidence))
-    .filter(({ evidence }) => evidence !== '' && paidSignal.test(evidence))
-    .map(({ control, evidence }) => makeFinding(
-      'preselected-addon',
-      'checked-paid-control',
-      'notice',
-      addonTitle,
-      addonExplanation,
-      evidence,
-      cssPath(control),
-    ));
+/** Share the original scan index and exact withheld source identities across consumer paths. */
+export function detectCheckoutScan(root: Element): { findings: Finding[]; withheld: ReadonlySet<Element> } {
+  const index = indexCheckout(root);
+  const withheld = new Set<Element>();
+  const offers = selectedOffers(root, index, withheld);
+  const recurring = recurringRecords(root, index, withheld);
+  return { findings: [...recurring.map(({ finding }) => finding), ...offers.map(({ finding }) => finding)], withheld };
 }

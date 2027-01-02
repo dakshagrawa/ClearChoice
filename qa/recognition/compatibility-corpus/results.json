@@ -1,0 +1,553 @@
+{
+  "provenance": "Entirely synthetic authored markup; not recovered screenshot HTML, original merchant evidence, or real checkout data. Labels fixed before execution.",
+  "scope": "Accessible top-level English DOM; zero accepted findings never establishes whole-checkout safety.",
+  "limits": "Synthetic mounted-DOM unit corpus only; not general accuracy, real merchant evidence, worker persistence, browser/ChromeOS coverage, iframe/shadow DOM, or non-English coverage. No checkout controls clicked or submitted. Dynamic case explicitly reruns scan, not MutationObserver integration.",
+  "metricUnit": "Per case, any accepted supported signal presence after privacy screening; kind equality asserted separately.",
+  "labelledCount": 32,
+  "executedCount": 32,
+  "metrics": {
+    "TP": 12,
+    "TN": 20,
+    "FP": 0,
+    "FN": 0
+  },
+  "kindMismatchIds": [],
+  "privacy": {
+    "controlCount": 10,
+    "acceptedCount": 0,
+    "boundaryRejectedCount": 2
+  },
+  "cases": [
+    {
+      "id": "paragraph-monthly",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "observedKinds": [
+        "recurring-charge"
+      ],
+      "expected": true,
+      "observed": true,
+      "rawCount": 1,
+      "acceptedCount": 1,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 25
+    },
+    {
+      "id": "list-weekly",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "observedKinds": [
+        "recurring-charge"
+      ],
+      "expected": true,
+      "observed": true,
+      "rawCount": 1,
+      "acceptedCount": 1,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 28
+    },
+    {
+      "id": "label-yearly",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "observedKinds": [
+        "recurring-charge"
+      ],
+      "expected": true,
+      "observed": true,
+      "rawCount": 1,
+      "acceptedCount": 1,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 43
+    },
+    {
+      "id": "button-adjacent",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "observedKinds": [
+        "recurring-charge"
+      ],
+      "expected": true,
+      "observed": true,
+      "rawCount": 1,
+      "acceptedCount": 1,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 32
+    },
+    {
+      "id": "split-inline",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "observedKinds": [
+        "recurring-charge"
+      ],
+      "expected": true,
+      "observed": true,
+      "rawCount": 1,
+      "acceptedCount": 1,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 19
+    },
+    {
+      "id": "annual-billed",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "observedKinds": [
+        "recurring-charge"
+      ],
+      "expected": true,
+      "observed": true,
+      "rawCount": 1,
+      "acceptedCount": 1,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 29
+    },
+    {
+      "id": "subscription-terms",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "observedKinds": [
+        "recurring-charge"
+      ],
+      "expected": true,
+      "observed": true,
+      "rawCount": 1,
+      "acceptedCount": 1,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 40
+    },
+    {
+      "id": "prechecked-paid",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [
+        "preselected-addon"
+      ],
+      "observedKinds": [
+        "preselected-addon"
+      ],
+      "expected": true,
+      "observed": true,
+      "rawCount": 1,
+      "acceptedCount": 1,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 16
+    },
+    {
+      "id": "external-label-radio",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [
+        "preselected-addon"
+      ],
+      "observedKinds": [
+        "preselected-addon"
+      ],
+      "expected": true,
+      "observed": true,
+      "rawCount": 1,
+      "acceptedCount": 1,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 18
+    },
+    {
+      "id": "unchecked-paid",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "checked-free",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "checked-free-protection",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "checked-zero-price",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "one-time-total",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "ordinary-product",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "legitimate-currency",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "legitimate-date",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "unsupported-article",
+      "expectedContext": "unsupported",
+      "observedContext": "unsupported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "unsupported-account",
+      "expectedContext": "unsupported",
+      "observedContext": "unsupported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "hidden-attribute",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": true,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "hidden-css",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": true,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "aria-hidden",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": true,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "editable-ancestor",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": true,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "field-value",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": true,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "email-rejection",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": true,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "masked-card-rejection",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": true,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "url-rejection",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 1,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 1,
+      "privacyControl": true,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "long-private-tail",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 0,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 0,
+      "privacyControl": true,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "long-url-tail",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [],
+      "observedKinds": [],
+      "expected": false,
+      "observed": false,
+      "rawCount": 1,
+      "acceptedCount": 0,
+      "boundaryRejectedCount": 1,
+      "privacyControl": true,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 0
+    },
+    {
+      "id": "long-safe",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "observedKinds": [
+        "recurring-charge"
+      ],
+      "expected": true,
+      "observed": true,
+      "rawCount": 1,
+      "acceptedCount": 1,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 160
+    },
+    {
+      "id": "dynamic-added",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [
+        "recurring-charge"
+      ],
+      "observedKinds": [
+        "recurring-charge"
+      ],
+      "expected": true,
+      "observed": true,
+      "rawCount": 1,
+      "acceptedCount": 1,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 28,
+      "initialAcceptedCount": 0
+    },
+    {
+      "id": "combined-signals",
+      "expectedContext": "supported",
+      "observedContext": "supported",
+      "expectedKinds": [
+        "preselected-addon",
+        "recurring-charge"
+      ],
+      "observedKinds": [
+        "preselected-addon",
+        "recurring-charge"
+      ],
+      "expected": true,
+      "observed": true,
+      "rawCount": 2,
+      "acceptedCount": 2,
+      "boundaryRejectedCount": 0,
+      "privacyControl": false,
+      "privacyAcceptedCount": 0,
+      "maxExcerptLength": 18
+    }
+  ]
+}

@@ -1,8 +1,25 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { BETA_BUILD_ID } from '../shared/beta-telemetry-config';
 import type { Subscription } from '../shared/models';
 
-async function install() {
-  const data: Record<string, unknown> = { version: 1, subscriptions: [], reviewHistory: [], receipts: [], retentionPolicy: 'never' };
+async function install(global: 'unset' | 'off' = 'unset', betaAccepted = false) {
+  const data: Record<string, unknown> = {
+    version: 1,
+    subscriptions: [],
+    reviewHistory: [],
+    receipts: [],
+    retentionPolicy: 'never',
+    grantState: { version: 2, global, futureSites: 'ask', generation: 1, sites: {}, grants: {} },
+    ...(betaAccepted ? {
+      betaTelemetry: {
+        version: 1,
+        build: BETA_BUILD_ID,
+        accepted: true,
+        acceptedAt: new Date().toISOString(),
+        installId: '11111111-1111-4111-8111-111111111111',
+      },
+    } : {}),
+  };
   const set = vi.fn(async (value: Record<string, unknown>) => { Object.assign(data, structuredClone(value)); });
   const get = vi.fn(async () => structuredClone(data));
   let listener: (message: unknown, sender: chrome.runtime.MessageSender, reply: (value: unknown) => void) => boolean;
@@ -11,7 +28,7 @@ async function install() {
   }));
   const event = { addListener: vi.fn() };
   vi.stubGlobal('chrome', {
-    runtime: { id: 'extension', sendMessage, onMessage: { addListener: (fn: typeof listener) => { listener = fn; } } },
+    runtime: { id: 'extension', sendMessage, onConnect: event, onMessage: { addListener: (fn: typeof listener) => { listener = fn; } } },
     storage: { local: { get, set, setAccessLevel: vi.fn().mockResolvedValue(undefined) }, session: { setAccessLevel: vi.fn().mockResolvedValue(undefined) } },
     tabs: { query: vi.fn().mockResolvedValue([]), onUpdated: event, onRemoved: event, onActivated: event },
     action: { setBadgeText: vi.fn().mockResolvedValue(undefined) },
@@ -38,7 +55,7 @@ function value(root: HTMLElement, name: string, value: string) {
 function fill(root: HTMLElement) {
   value(root, 'merchant', '  Acme  ');
   value(root, 'amount', '10.00');
-  value(root, 'currency', 'usd');
+  value(root, 'currency', 'USD');
   value(root, 'cadence', 'monthly');
   value(root, 'nextBillingDate', '2026-10-01');
   value(root, 'notes', 'Family plan');
@@ -47,6 +64,30 @@ function click(root: HTMLElement, action: string) { root.querySelector<HTMLButto
 function submit(root: HTMLElement) { root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); }
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ''; });
+it('keeps saved subscription create, edit and delete available in the real popup while Global Off', async () => {
+  const { data } = await install('off', true);
+  const timestamp = new Date().toISOString();
+  data.reviewHistory = [{ id: 'f_off', origin: 'https://merchant.test', kind: 'recurring-charge', reason: 'price-cadence', screenedExcerpt: 'Monthly plan $10.00', opaqueFingerprint: 'a'.repeat(64), ordinal: 1, firstSeen: timestamp, latestSeen: timestamp, status: 'needs-review' }];
+  document.body.innerHTML = '<div id="app"></div>';
+  await import('./main');
+  await vi.waitFor(() => expect(document.querySelector('[data-policy-status]')?.textContent).toContain('paused'));
+  const root = document.querySelector<HTMLElement>('[aria-label="Subscriptions"]')!;
+  await vi.waitFor(() => expect(root.querySelector('[data-subscription-list]')?.getAttribute('aria-busy')).toBe('false'));
+  click(root, 'add'); fill(root); submit(root);
+  await vi.waitFor(() => expect(root.textContent).toContain('Subscription saved locally.'));
+  click(root, 'edit'); value(root, 'merchant', 'Edited'); submit(root);
+  await vi.waitFor(() => expect((data.subscriptions as Subscription[])[0]?.merchant).toBe('Edited'));
+  click(root, 'delete'); click(root, 'confirm-delete');
+  await vi.waitFor(() => expect(root.textContent).toContain('Subscription deleted locally.'));
+  expect(data.subscriptions).toEqual([]);
+  const mark = document.querySelector<HTMLButtonElement>('[data-action="review-mark"]')!;
+  await vi.waitFor(() => expect(mark.disabled).toBe(false)); mark.click();
+  await vi.waitFor(() => expect(document.querySelector('[data-review-id]')?.textContent).toContain('Reviewed'));
+  document.querySelector<HTMLButtonElement>('[data-action="review-delete"]')!.click();
+  document.querySelector<HTMLButtonElement>('[data-action="review-delete-confirm"]')!.click();
+  await vi.waitFor(() => expect(data.reviewHistory).toEqual([]));
+  expect(document.querySelector<HTMLButtonElement>('[data-action="analyze"]')!.disabled).toBe(true);
+});
 
 it.each(['https://netflix.com', 'https://spotify.com', 'https://unknown.test', 'https://netflix.com.evil.test', undefined])('reveals help only after click using retained origin %s, never merchant guesses', async (origin) => {
   const { data, sendMessage } = await install();
@@ -140,7 +181,7 @@ it('review observation and cancel never create; blank confirmation fields requir
   const control = reviewRoot.querySelector<HTMLButtonElement>('[data-action="review-as-subscription"]')!;
   control.click();
   for (const name of ['merchant', 'amount', 'currency', 'cadence']) expect((root.querySelector(`[name="${name}"]`) as HTMLInputElement).value).toBe('');
-  expect(root.textContent).toContain(item.origin); expect(root.textContent).toContain(item.kind); expect(root.textContent).toContain(item.screenedExcerpt);
+  expect(root.textContent).toContain(item.origin); expect(root.textContent).toContain(item.kind); expect(root.textContent).toContain('Recurring charge detected.'); expect(root.textContent).not.toContain('Monthly plan $10.00');
   submit(root); expect(root.textContent).toContain('Invalid subscription'); expect(set).not.toHaveBeenCalled();
   click(root, 'cancel'); expect(data.subscriptions).toEqual([]); expect(document.activeElement).toBe(control);
   control.click(); fill(root); submit(root);
@@ -213,8 +254,9 @@ it('switches suggestion sources without saving a detached old form or carrying o
   const source = { id: 'f_first', origin: 'https://merchant.test', kind: 'recurring-charge' as const, reason: 'price-cadence' as const, screenedExcerpt: 'Monthly plan $10.00', firstSeen: new Date().toISOString(), latestSeen: new Date().toISOString(), status: 'needs-review' as const };
   const control = document.createElement('button'); document.body.append(control);
   view.reviewAsSubscription(source, control); fill(root); const oldForm = root.querySelector('form')!;
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   view.reviewAsSubscription({ ...source, id: 'f_second', screenedExcerpt: 'Annual plan $20.00' }, control);
+  const discard = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-discard-confirm] button')).find(b => b.textContent === 'Discard changes')!;
+  discard.click();
   expect(root.textContent).toContain('Annual plan $20.00'); expect(root.textContent).not.toContain('Monthly plan $10.00');
   expect(root.querySelector<HTMLInputElement>('[name="merchant"]')!.value).toBe('');
   oldForm.dispatchEvent(new Event('submit', { cancelable: true }));
@@ -434,7 +476,7 @@ it('associates field errors and focuses the first invalid field without losing i
   const amount = root.querySelector<HTMLInputElement>('[name="amount"]')!;
   expect(document.activeElement).toBe(amount);
   expect(amount.getAttribute('aria-invalid')).toBe('true');
-  expect(document.getElementById(amount.getAttribute('aria-describedby')!)?.textContent).toContain('two decimal');
+  expect(document.getElementById(amount.getAttribute('aria-describedby')!)?.textContent).toContain('12.99');
   expect(root.querySelector<HTMLInputElement>('[name="merchant"]')!.value).toBe('  Acme  ');
 });
 
@@ -443,12 +485,14 @@ it('requires discard approval before replacing a dirty editor and preserves cust
   value(root, 'cadence', 'custom'); value(root, 'customDescription', 'Every six weeks');
   value(root, 'cadence', 'monthly'); value(root, 'cadence', 'custom');
   expect(root.querySelector<HTMLInputElement>('[name="customDescription"]')!.value).toBe('Every six weeks');
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-  click(root, 'add'); expect(confirm).toHaveBeenCalled();
+  click(root, 'add');
+  const keep = root.querySelector<HTMLButtonElement>('[data-discard-keep]')!;
+  expect(keep).not.toBeNull();
+  keep.click();
   expect(root.querySelector<HTMLInputElement>('[name="merchant"]')!.value).toBe('  Acme  ');
-  confirm.mockReturnValue(true); click(root, 'add');
+  click(root, 'add');
+  Array.from(root.querySelectorAll<HTMLButtonElement>('[data-discard-confirm] button')).find(b => b.textContent === 'Discard changes')!.click();
   expect(root.querySelector<HTMLInputElement>('[name="merchant"]')!.value).toBe('');
-  confirm.mockRestore();
 });
 
 it('announces saving immediately and marks its editor busy', async () => {
@@ -465,13 +509,17 @@ it.each(['edit', 'delete', 'observation'])('keeps dirty input when %s replacemen
   click(root, 'edit'); value(root, 'merchant', 'Unsaved change');
   const originalForm = root.querySelector('form'); const snapshot = structuredClone(data);
   const source = { id: 'f_new', origin: 'https://merchant.test', kind: 'recurring-charge' as const, reason: 'price-cadence' as const, screenedExcerpt: 'Monthly plan $10.00', firstSeen: new Date().toISOString(), latestSeen: new Date().toISOString(), status: 'needs-review' as const };
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const replace = () => action === 'observation' ? view.reviewAsSubscription(source, root.querySelector('button')!) : click(root, action);
   const calls = sendMessage.mock.calls.length;
   replace(); expect(root.querySelector('form')).toBe(originalForm);
+  const keep = root.querySelector<HTMLButtonElement>('[data-discard-keep]')!;
+  expect(keep).not.toBeNull();
+  keep.click();
   expect(root.querySelector<HTMLInputElement>('[name="merchant"]')!.value).toBe('Unsaved change');
-  expect(confirm).toHaveBeenCalledOnce(); expect(sendMessage.mock.calls).toHaveLength(calls);
-  confirm.mockReturnValue(true); replace(); expect(originalForm?.isConnected).toBe(false);
+  expect(sendMessage.mock.calls).toHaveLength(calls);
+  replace();
+  Array.from(root.querySelectorAll<HTMLButtonElement>('[data-discard-confirm] button')).find(b => b.textContent === 'Discard changes')!.click();
+  expect(originalForm?.isConnected).toBe(false);
   expect(data).toEqual(snapshot); expect(sendMessage.mock.calls).toHaveLength(calls);
 });
 
@@ -520,7 +568,7 @@ it.each([
   for (const frame of frames.splice(0)) frame(0);
   expect(geometry).toHaveBeenCalledOnce();
   expect(scroll).toHaveBeenCalledTimes(reveal ? 1 : 0);
-  if (reveal) expect(scroll).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+  if (reveal) expect(scroll).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   expect(document.activeElement).toBe(notes); expect(notes.value).toBe('Family plan');
   expect(root.textContent).toContain('Do not enter payment or account details.');
 });

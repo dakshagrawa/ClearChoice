@@ -10,7 +10,7 @@ import { syntheticNativePopup } from './synthetic-native-popup.mjs';
 import { passiveNativePopup, readNativePopup, waitForNativePopup } from './passive-native-popup.mjs';
 import { createFixtureTls, mockCheckoutHtml } from './manual-qa-fixtures.mjs';
 import { LOCAL_HUMAN_ATTESTATION, MIXED_EVIDENCE, WORKFLOW_PREDICATES, validateManualActiveTabMarker, sha256 } from './active-tab-qa.mjs';
-import { storageValidatorSource, observePermissionCycle, observeAutomaticLifecycle, observeFinalState, observeFinalUi, observeCleanState, observeSiteState, observeHistorySubscriptions, observeHistorySubscriptionUi, runHumanStage, waitForObservation, runWithCleanup } from './manual-qa-stages.mjs';
+import { storageValidatorSource, observePermissionCycle, observeAutomaticLifecycle, observeFinalState, observeFinalUi, observeCleanState, observeSiteState, observeHistorySubscriptions, observeHistorySubscriptionUi, observeLaterWorkerIntegrity, runHumanStage, waitForObservation, runWithCleanup } from './manual-qa-stages.mjs';
 import { armHumanDenial } from './human-denial-evidence.mjs';
 import { prepareCandidateArchive } from './release-artifact.mjs';
 import { createQaRunLog, createQaMismatchMonitor, checkpointId, acknowledgementToken } from './manual-qa-run-log.mjs';
@@ -559,6 +559,16 @@ export async function runSyntheticEvidence(candidate, template, { instruct, ackn
       args: [...launch.args, ...(!headless ? ['--ozone-platform=x11'] : [])] });
     await installReviewedExtension(context, candidate.extensionPath);
     const worker = await waitForReviewedExtensionWorker(context, candidate.extensionPath);
+    // Synthetic disposable profile only: unlock beta.5 consent gate before popup UI checks.
+    const betaTelemetry = await worker.evaluate(async () => {
+      const existing = (await chrome.storage.local.get('betaTelemetry')).betaTelemetry;
+      if (existing) return existing;
+      const manifest = chrome.runtime.getManifest();
+      const build = manifest.version_name || manifest.version;
+      const record = { version: 1, build, accepted: true, acceptedAt: new Date().toISOString(), installId: crypto.randomUUID() };
+      await chrome.storage.local.set({ betaTelemetry: record });
+      return record;
+    });
     popup = await syntheticNativePopup(context, worker, { headless });
     await waitForObservation(() => popup.evaluate(() => document.querySelector('[data-review-retention]')?.disabled === false));
     instruct('Synthetic candidate worker ready.');
@@ -573,11 +583,14 @@ export async function runSyntheticEvidence(candidate, template, { instruct, ackn
     });
     const subscriptions = history.map((item, index) => ({ id: `s_synthetic_${index}`, merchant: `QA Synthetic ${index}`,
       amount: '12.00', currency: 'USD', cadence: 'monthly', createdAt: item.firstSeen, updatedAt: item.latestSeen, sourceFindingId: item.id }));
-    const fixture = { version: 1, dismissed: false, reviewHistory: history, subscriptions, retentionPolicy: 'never', receipts: [], grantState: { version: 1, sites: {} } };
+    const fixture = { version: 1, dismissed: false, reviewHistory: history, subscriptions, retentionPolicy: 'never', receipts: [], grantState: { version: 2, global: 'unset', futureSites: 'ask', generation: 1, sites: {}, grants: {} }, betaTelemetry };
     const seed = await worker.evaluate(`(async value => { const validate = ${validate}; const canonical = ${canonicalSnapshot.toString()}; validate(await chrome.storage.local.get(null)); validate(value); await chrome.storage.local.set(value); return canonical(await chrome.storage.local.get(null)) === canonical(value); })(${JSON.stringify(fixture)})`);
     if (!seed) throw new Error('synthetic fixture seed readback mismatch');
+    await (await popup.locator('#tab-review').all())[0].click();
     await (await popup.locator('[data-action="review-refresh"]').all())[0].click();
+    await (await popup.locator('#tab-subscriptions').all())[0].click();
     await (await popup.locator('[data-subscription-action="refresh"]').all())[0].click();
+    await (await popup.locator('#tab-review').all())[0].click();
     await waitForObservation(async () => await popup.locator('[data-review-id]').count() === 4);
     if (await popup.locator('[data-review-id]').count() !== 4) throw new Error('synthetic Never baseline mismatch');
     instruct('35. SYNTHETIC EXPIRY: in this separate visible extension page human-select 7 days in Keep local observations. Four observations must become three, while ALL four subscriptions survive. This page is not a toolbar consent checkpoint.');
@@ -598,6 +611,7 @@ export async function runSyntheticEvidence(candidate, template, { instruct, ackn
     // Programmatic help-button activation is explicitly catalog/UI integration,
     // not a human provider action. Never activate any resulting anchor.
     const revealHelp = async () => {
+      await (await popup.locator('#tab-subscriptions').all())[0].click();
       for (const button of await popup.locator('[data-subscription-action="help"]').all()) await button.click();
     };
     await revealHelp();
@@ -708,11 +722,11 @@ export async function observeQaSnapshot(page, context, expectedOrigin, classifie
     finally { clearTimeout(timeout); }
 }
 
-export async function observeQaWorkerCounts(worker, origin, targetUrl) {
-  if (!worker || !/^https:\/\/checkout-[ab]\.test:[1-9]\d{0,4}$/.test(origin ?? '') || new URL(origin).port > 65535) return {};
+export async function observeQaWorkerCounts(worker, origin, targetUrl, validateStorage) {
+  if (!worker || !/^https:\/\/checkout-[ab]\.test:[1-9]\d{0,4}$/.test(origin ?? '')) return {};
   try {
     if (new URL(targetUrl).origin !== origin) return {};
-    return await worker.evaluate(async ({ origin, targetUrl }) => {
+    const observe = async ({ origin, targetUrl }, validate) => {
       const [stored, sitePermission, scripts, tabs] = await Promise.all([
         chrome.storage.local.get(['reviewHistory', 'subscriptions', 'grantState']),
         chrome.permissions.contains({ origins: [origin + '/*'] }),
@@ -721,12 +735,24 @@ export async function observeQaWorkerCounts(worker, origin, targetUrl) {
       // Only an exact controlled mock tab is queried for its badge, never popup UI.
       const tab = tabs.find(item => item.url === targetUrl);
       const badge = tab ? await chrome.action.getBadgeText({ tabId: tab.id }) : null;
+      // No decision until the read-only production schema is available. A
+      // missing/corrupt envelope is unknown, not an observed denial or grant.
+      let grantProjection = {};
+      if (validate) try {
+        const policy = stored.grantState;
+        validate({ grantState: policy });
+        const site = policy.sites[origin];
+        const grant = policy.grants[origin];
+        grantProjection = { hasGrant: policy.global === 'on' && site?.decision === 'allow'
+          && grant?.enabled === true && !Object.hasOwn(grant, 'provisional') };
+      } catch { /* Diagnostic-only; keep independent browser readbacks. */ }
       return { historyCount: Math.min(10000, Array.isArray(stored.reviewHistory) ? stored.reviewHistory.length : 0),
         subscriptionCount: Math.min(10000, Array.isArray(stored.subscriptions) ? stored.subscriptions.length : 0),
-        hasGrant: stored.grantState?.sites?.[origin]?.enabled === true, sitePermission: sitePermission === true,
+        ...grantProjection, sitePermission: sitePermission === true,
         registered: scripts.some(item => item.matches?.includes(origin + '/*')),
         ...(badge === '' ? { badgeCount: 0 } : typeof badge === 'string' && /^\d{1,4}$/.test(badge) ? { badgeCount: Number(badge) } : {}) };
-    }, { origin, targetUrl });
+    };
+    return await worker.evaluate(`(${observe.toString()})(${JSON.stringify({ origin, targetUrl })}, ${validateStorage ?? 'null'})`);
   } catch { return {}; }
 }
 
@@ -749,6 +775,7 @@ export async function reviewCandidate(candidate, {
   let progressAt = Date.now();
   let lastSnapshot;
   let diagnosticWorker;
+  let diagnosticValidateStorage;
   let diagnosticStage = 'setup';
   const mismatch = createQaMismatchMonitor(log);
   let lastObserved;
@@ -778,7 +805,7 @@ export async function reviewCandidate(candidate, {
       try {
         const observed = await snapshot();
         if (observed.route !== 'unknown' && diagnosticWorker) {
-          Object.assign(observed, await observeQaWorkerCounts(diagnosticWorker, diagnosticOrigin, diagnosticPage.url()));
+          Object.assign(observed, await observeQaWorkerCounts(diagnosticWorker, diagnosticOrigin, diagnosticPage.url(), diagnosticValidateStorage));
           observed.expectedHasGrant = observed.site === 'a' && ['14', '15a', '15b', '15c', '15d', '15e', '15f', '15g', '16', '17a', '17b'].includes(stage);
         }
         if (stage !== diagnosticStage || interrupt.signal.aborted) return;
@@ -895,6 +922,7 @@ export async function reviewCandidate(candidate, {
     const origins = { a: fixtureOrigin, b: fixtureOrigin.replace('checkout-a.test', 'checkout-b.test') };
     const popupUrl = new URL('/popup/index.html', worker.url()).href;
     const validateStorage = await storageValidatorSource();
+    diagnosticValidateStorage = validateStorage;
     const siteRead = async (mode, site) => {
       if (new URL(pages[site].url()).origin !== origins[site]) throw new Error('mock page origin changed');
       const observe = async () => (await worker.evaluate(`(${observeSiteState.toString()})(chrome, ${JSON.stringify(mode)}, ${JSON.stringify(origins[site])}, globalThis, ${validateStorage})`)).passed;
@@ -964,11 +992,20 @@ export async function reviewCandidate(candidate, {
     results.optInDenial = 'passed';
     results.siteIsolation = 'passed';
     results.automaticLifecycle = 'passed';
+    let observedSettingsGeneration;
     const permissionCycle = await runPermissionCycleCheckpoints({
       instruct, waitForState,
       acknowledge: (token) => terminal.question(`Type ${token} only after the specified real human action (anything else aborts): `, { signal: AbortSignal.timeout(300_000) }),
       read: async (mode) => {
-        const observe = async () => (await worker.evaluate(`(${observePermissionCycle.toString()})(chrome, ${JSON.stringify(mode)}, ${JSON.stringify(origins.a)}, globalThis, ${validateStorage}, (${observeSiteState.toString()}))`)).passed;
+        const observe = async () => {
+          const state = await worker.evaluate(`(${observePermissionCycle.toString()})(chrome, ${JSON.stringify(mode)}, ${JSON.stringify(origins.a)}, globalThis, ${validateStorage}, (${observeSiteState.toString()}))`);
+          if (!state.passed || mode !== 'settings-removed') return state.passed;
+          const generation = state.settingsGeneration;
+          if (!Number.isSafeInteger(generation) || generation <= 0
+            || (observedSettingsGeneration !== undefined && generation !== observedSettingsGeneration)) return false;
+          observedSettingsGeneration = generation;
+          return true;
+        };
         if (!await observe()) return false;
         if (mode === 'settings-removed') {
           for (let sample = 0; sample < 5; sample++) {
@@ -993,6 +1030,8 @@ export async function reviewCandidate(candidate, {
       },
       integrity: () => assertIntegrity(pages.a, 'human reenable/Chrome Settings removal'),
     });
+    const settingsGeneration = observedSettingsGeneration;
+    if (!Number.isSafeInteger(settingsGeneration) || settingsGeneration <= 0) throw new Error('Settings checkpoint generation unavailable');
     results.reenableEvidence = permissionCycle.reenableEvidence;
     results.revocation = 'passed';
     const expectedWorkerUrl = await reviewedWorkerUrl(extensionPath);
@@ -1005,20 +1044,7 @@ export async function reviewCandidate(candidate, {
     const laterIntegrity = async (checkpoint) => {
       await assertIntegrity(pages.a, checkpoint);
       await recheckCandidateBinding(root, candidate);
-      const valid = await worker.evaluate(async ({ origin, expectedWorkerUrl, tabId }) => {
-        const [permissions, scripts, stored, tabs] = await Promise.all([
-          chrome.permissions.getAll(), chrome.scripting.getRegisteredContentScripts(), chrome.storage.local.get('grantState'),
-          chrome.tabs.query({ active: true, currentWindow: true }),
-        ]);
-        const grant = stored.grantState?.sites?.[origin];
-        return tabs.length === 1 && tabs[0].id === tabId
-          && (tabs[0].url === undefined || new URL(tabs[0].url).origin === origin)
-          && chrome.runtime.getURL('worker.js') === expectedWorkerUrl
-          && chrome.runtime.id === new URL(expectedWorkerUrl).hostname
-          && Array.isArray(permissions.origins) && permissions.origins.length === 0
-          && scripts.length === 0 && !await chrome.permissions.contains({ origins: [origin + '/*'] })
-          && grant?.enabled === false && grant.generation > 0;
-      }, { origin: origins.a, expectedWorkerUrl, tabId: laterTabId });
+      const valid = await worker.evaluate(`(${observeLaterWorkerIntegrity.toString()})(chrome, ${JSON.stringify(origins.a)}, ${JSON.stringify(expectedWorkerUrl)}, ${JSON.stringify(laterTabId)}, ${validateStorage}, ${JSON.stringify(settingsGeneration)})`);
       if (!valid) throw new Error('later checkpoint worker identity or revoked browser state changed');
     };
     let targetDigest;

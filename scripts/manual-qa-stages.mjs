@@ -5,14 +5,14 @@ import { resolve } from 'node:path';
 // Bundle only the production PURE validators, never call the mutating loader.
 // This does not build/repackage the reviewed extension or write any files.
 export async function storageValidatorSource() {
-  const result = await build({ stdin: { contents: `export { isFindingHistory, isSubscriptionCollection, isRetentionPolicy } from './src/shared/models.ts'; export { isGrantState } from './src/shared/storage.ts';`, resolveDir: resolve(import.meta.dirname, '..') }, bundle: true, write: false, format: 'iife', globalName: 'QaSchemas', platform: 'browser' });
+  const result = await build({ stdin: { contents: `export { isFindingHistory, isSubscriptionCollection, isRetentionPolicy } from './src/shared/models.ts'; export { isGrantState } from './src/shared/storage.ts'; export { isBetaTelemetryConsent } from './src/shared/beta-telemetry.ts';`, resolveDir: resolve(import.meta.dirname, '..') }, bundle: true, write: false, format: 'iife', globalName: 'QaSchemas', platform: 'browser' });
   return `(() => { ${result.outputFiles[0].text}; return (stored) => (${validateStorageReadback.toString()})(stored, QaSchemas); })()`;
 }
 
 export function validateStorageReadback(stored, schema) {
   const record = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
   const has = (key) => Object.hasOwn(stored, key);
-  const keys = ['version', 'dismissed', 'subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts', 'grantState'];
+  const keys = ['version', 'dismissed', 'subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts', 'grantState', 'betaTelemetry'];
   const receipts = (value) => Array.isArray(value) && value.length <= 500
     && value.every((item) => record(item) && Object.keys(item).length === 3
       && ['requestId', 'digest', 'outcome'].every((key) => Object.hasOwn(item, key))
@@ -30,6 +30,7 @@ export function validateStorageReadback(stored, schema) {
     || (has('retentionPolicy') && !schema.isRetentionPolicy(stored.retentionPolicy))
     || (has('receipts') && !receipts(stored.receipts))
     || (has('grantState') && !schema.isGrantState(stored.grantState))
+    || (has('betaTelemetry') && !schema.isBetaTelemetryConsent(stored.betaTelemetry))
     || (has('version') ? !has('subscriptions') || !has('reviewHistory')
       : ['subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts'].some(has))) {
     throw new Error('readback storage schema invalid');
@@ -81,7 +82,8 @@ export async function observeSiteState(api, mode, origin, host = globalThis, val
   validate(stored);
   const history = stored.reviewHistory ?? [];
   const subscriptions = stored.subscriptions ?? [];
-  const sites = stored.grantState?.sites ?? {};
+  const policy = stored.grantState;
+  const sites = policy?.sites ?? {};
   if (!Array.isArray(history) || !Array.isArray(subscriptions) || !sites || Array.isArray(sites)
     || typeof sites !== 'object') throw new Error('site storage unavailable');
   const digest = async (value) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)))), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -105,7 +107,7 @@ export async function observeSiteState(api, mode, origin, host = globalThis, val
   }
   if (tabs.length !== 1 || !Number.isInteger(tabs[0].id)
     || (tabs[0].url !== undefined && new URL(tabs[0].url).origin !== origin)
-    || (tabs[0].url === undefined && (!['quiet', 'revoked'].includes(mode) || tabs[0].id !== host.__qaTabId))) throw new Error('site tab readback unavailable');
+    || (tabs[0].url === undefined && (!['quiet', 'revoked', 'settings-revoked'].includes(mode) || tabs[0].id !== host.__qaTabId))) throw new Error('site tab readback unavailable');
   if (!Array.isArray(permissions.origins) || !Array.isArray(scripts)) throw new Error('site browser readback unavailable');
   const pattern = origin + '/*';
   const permitted = await api.permissions.contains({ origins: [pattern] });
@@ -118,9 +120,11 @@ export async function observeSiteState(api, mode, origin, host = globalThis, val
     && exactScripts[0].matches?.length === 1 && exactScripts[0].matches[0] === pattern
     && exactScripts[0].js?.length === 1 && exactScripts[0].js[0] === 'content.js'
     && exactScripts[0].allFrames === false && exactScripts[0].persistAcrossSessions === true && exactScripts[0].world === 'ISOLATED';
-  const grant = sites[origin];
+  const decision = sites[origin];
+  const grant = policy?.grants?.[origin];
   const enabled = permitted && permissions.origins.includes(pattern) && registered
-    && grant?.enabled === true && Number.isSafeInteger(grant.generation) && grant.generation > 0;
+    && policy?.global === 'on' && decision?.decision === 'allow'
+    && grant?.enabled === true && !Object.hasOwn(grant, 'provisional');
   const badge = await api.action.getBadgeText({ tabId: tabs[0].id });
   const subscriptionsUnchanged = subscriptionsDigest === host.__qaSubscriptionsDigest;
   let passed = false;
@@ -128,7 +132,7 @@ export async function observeSiteState(api, mode, origin, host = globalThis, val
   else if (mode === 'positive') passed = enabled && subscriptionsUnchanged && history.length >= host.__qaHistoryCount
     && historyDigest !== host.__qaHistoryDigest
     && history.some((item) => item.origin === origin && item.kind === 'recurring-charge') && badge === '1';
-  else if (mode === 'quiet') passed = !permitted && !permissions.origins.includes(pattern) && !grant
+  else if (mode === 'quiet') passed = !permitted && !permissions.origins.includes(pattern) && !grant && !decision
     && exactScripts.length === 0 && !history.some((item) => item.origin === origin)
     && historyDigest === host.__qaHistoryDigest && subscriptionsUnchanged && badge === '';
   else if (mode === 'before-revoke') {
@@ -137,7 +141,8 @@ export async function observeSiteState(api, mode, origin, host = globalThis, val
     host.__qaRevokeGeneration = grant.generation;
     host.__qaTabId = tabs[0].id;
     passed = true;
-  } else if (mode === 'revoked') passed = !permitted && !permissions.origins.includes(pattern) && exactScripts.length === 0
+  } else if (mode === 'revoked' || mode === 'settings-revoked') passed = !permitted && !permissions.origins.includes(pattern) && exactScripts.length === 0
+    && decision?.decision === (mode === 'revoked' ? 'exclude' : 'legacy-blocked')
     && grant?.enabled === false && grant.generation === host.__qaRevokeGeneration + 1
     && historyDigest === host.__qaRevokeHistoryDigest && subscriptionsUnchanged && badge === '';
   else throw new Error('unknown site observation mode');
@@ -156,8 +161,11 @@ export async function observePermissionCycle(api, mode, origin, host = globalThi
   const identity = await digest(stable);
   const subs = await digest(subscriptions);
   const rest = await digest(Object.fromEntries(Object.entries(stored).filter(([key]) => !['reviewHistory', 'subscriptions', 'receipts', 'grantState'].includes(key))));
-  const others = await digest(Object.fromEntries(Object.entries(stored.grantState?.sites ?? {}).filter(([key]) => key !== origin)));
-  const grant = stored.grantState?.sites?.[origin];
+  const policy = stored.grantState;
+  const otherSites = (collection) => Object.fromEntries(Object.entries(collection ?? {}).filter(([key]) => key !== origin));
+  const others = await digest({ global: policy?.global, futureSites: policy?.futureSites,
+    sites: otherSites(policy?.sites), grants: otherSites(policy?.grants) });
+  const grant = policy?.grants?.[origin];
   const result = (passed) => ({ passed, historyCount: history.length, subscriptionCount: subscriptions.length });
   const tabs = await api.tabs.query({ active: true, currentWindow: true });
   // A human may be viewing chrome://extensions in this same runner window.
@@ -185,7 +193,8 @@ export async function observePermissionCycle(api, mode, origin, host = globalThi
   }
   if (mode === 'settings-removed') {
     if (!Number.isSafeInteger(state.settingsGeneration) || grant?.enabled !== false || grant.generation !== state.settingsGeneration + 1) return result(false);
-    return result((await siteObserve(api, 'revoked', origin, host, validate)).passed);
+    if (!(await siteObserve(api, 'settings-revoked', origin, host, validate)).passed) return result(false);
+    return { ...result(true), settingsGeneration: state.settingsGeneration };
   }
   throw new Error('unknown permission cycle mode');
 }
@@ -342,6 +351,27 @@ export async function observeHistorySubscriptionUi(mode, targetDigest, deleteDig
   throw new Error('unknown human CRUD popup mode');
 }
 
+// The runner keeps the pre-restart generation; a replacement worker cannot
+// establish its own baseline from the state this predicate is meant to check.
+export async function observeLaterWorkerIntegrity(api, origin, expectedWorkerUrl, tabId, validate, prior) {
+  const [permissions, scripts, stored, tabs] = await Promise.all([
+    api.permissions.getAll(), api.scripting.getRegisteredContentScripts(), api.storage.local.get('grantState'),
+    api.tabs.query({ active: true, currentWindow: true }),
+  ]);
+  validate(stored);
+
+  const decision = stored.grantState?.sites?.[origin]?.decision;
+  const grant = stored.grantState?.grants?.[origin];
+  return Number.isSafeInteger(prior) && prior > 0 && Number.isInteger(tabId)
+    && Array.isArray(tabs) && tabs.length === 1 && tabs[0].id === tabId
+    && (tabs[0].url === undefined || new URL(tabs[0].url).origin === origin)
+    && api.runtime.getURL('worker.js') === expectedWorkerUrl
+    && api.runtime.id === new URL(expectedWorkerUrl).hostname
+    && Array.isArray(permissions.origins) && permissions.origins.length === 0
+    && Array.isArray(scripts) && scripts.length === 0 && !await api.permissions.contains({ origins: [origin + '/*'] })
+    && decision === 'legacy-blocked' && grant?.enabled === false && grant.generation === prior + 1;
+}
+
 // Read-only final checkpoints: retain only hashes, never fixture records.
 export async function observeFinalState(api, mode, origin, expectedWorkerUrl, baseline, validate) {
   const stored = await api.storage.local.get(null);
@@ -351,10 +381,12 @@ export async function observeFinalState(api, mode, origin, expectedWorkerUrl, ba
   const scripts = await api.scripting.getRegisteredContentScripts();
   const history = stored.reviewHistory ?? [];
   const subscriptions = stored.subscriptions ?? [];
-  const grant = stored.grantState?.sites?.[origin];
+  const decision = stored.grantState?.sites?.[origin]?.decision;
+  const grant = stored.grantState?.grants?.[origin];
   if (api.runtime.getURL('worker.js') !== expectedWorkerUrl || api.runtime.id !== new URL(expectedWorkerUrl).hostname
     || !Array.isArray(permissions.origins) || permissions.origins.length !== 0 || scripts.length !== 0
-    || await api.permissions.contains({ origins: [origin + '/*'] }) || grant?.enabled !== false || !(grant.generation > 0)) throw new Error('final worker identity or revoked browser state invalid');
+    || await api.permissions.contains({ origins: [origin + '/*'] }) || grant?.enabled !== false
+    || (decision !== 'exclude' && decision !== 'legacy-blocked') || !(grant.generation > 0)) throw new Error('final worker identity or revoked browser state invalid');
   const snapshot = { history: await digest(history), subscriptions: await digest(subscriptions),
     rest: await digest(Object.fromEntries(Object.entries(stored).filter(([key]) => !['reviewHistory', 'subscriptions', 'retentionPolicy'].includes(key)))),
     policy: stored.retentionPolicy ?? 30 };
@@ -394,7 +426,38 @@ export async function observeCleanState(api, mode, targetUrl, host = globalThis)
   const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const has = (key) => Object.hasOwn(stored, key);
   const empty = (value) => Array.isArray(value) && value.length === 0;
-  const keys = ['version', 'dismissed', 'subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts', 'grantState'];
+  const emptyRecord = (value) => record(value) && Reflect.ownKeys(value).length === 0;
+  const exactKeys = (value, keys) => Reflect.ownKeys(value).length === keys.length
+    && keys.every((key) => Object.hasOwn(value, key));
+  // A freshly initialized worker persists the untouched v2 policy even
+  // before the first gesture. Do not admit any policy choices or site grants.
+  const pristinePolicy = (policy) => record(policy) && emptyRecord(policy.sites)
+    && ((policy.version === 1 && exactKeys(policy, ['version', 'sites']))
+      || (policy.version === 2 && exactKeys(policy, ['version', 'global', 'futureSites', 'generation', 'sites', 'grants'])
+        && policy.global === 'unset' && policy.futureSites === 'ask' && policy.generation === 1
+        && emptyRecord(policy.grants)));
+  const isBetaTelemetryConsent = (value) => {
+    if (!record(value)) return false;
+    const requiredKeys = ['version', 'build', 'accepted', 'installId'];
+    const optionalKeys = ['acceptedAt'];
+    const ownKeys = Object.keys(value);
+    if (!requiredKeys.every((key) => Object.hasOwn(value, key))) return false;
+    if (!ownKeys.every((key) => requiredKeys.includes(key) || optionalKeys.includes(key))) return false;
+    if (value.version !== 1) return false;
+    if (typeof value.build !== 'string' || !/^[0-9A-Za-z._-]{1,64}$/.test(value.build)) return false;
+    if (typeof value.accepted !== 'boolean') return false;
+    if (typeof value.installId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.installId)) return false;
+    if (Object.hasOwn(value, 'acceptedAt')) {
+      if (!value.accepted || typeof value.acceptedAt !== 'string'
+        || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value.acceptedAt)
+        || Number.isNaN(Date.parse(value.acceptedAt))
+        || new Date(value.acceptedAt).toISOString() !== value.acceptedAt) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const keys = ['version', 'dismissed', 'subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts', 'grantState', 'betaTelemetry'];
   const valid = record(stored) && Object.keys(stored).every((key) => keys.includes(key))
     && (!has('dismissed') || typeof stored.dismissed === 'boolean')
     && (!has('version') || stored.version === 1)
@@ -414,9 +477,8 @@ export async function observeCleanState(api, mode, targetUrl, host = globalThis)
     && (!has('retentionPolicy') || [7, 30, 90, 'never'].includes(stored.retentionPolicy))
     && (has('version') ? has('subscriptions') && has('reviewHistory')
       : !['subscriptions', 'reviewHistory', 'retentionPolicy', 'receipts'].some(has))
-    && (!has('grantState') || (record(stored.grantState)
-      && Object.keys(stored.grantState).length === 2 && stored.grantState.version === 1
-      && record(stored.grantState.sites) && Object.keys(stored.grantState.sites).length === 0));
+    && (!has('grantState') || pristinePolicy(stored.grantState))
+    && (!has('betaTelemetry') || isBetaTelemetryConsent(stored.betaTelemetry));
   if (!valid) throw new Error('clean storage schema or empty-collection predicate failed');
   const permissions = await api.permissions.getAll();
   const scripts = await api.scripting.getRegisteredContentScripts();
