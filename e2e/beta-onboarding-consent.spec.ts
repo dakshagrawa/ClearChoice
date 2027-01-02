@@ -28,7 +28,7 @@ test('fresh profile enforces beta onboarding consent gate and #533 structured-on
     })`);
     expect(gateState.gateHidden).toBe(false);
     expect(gateState.workspaceHidden).toBe(true);
-    expect(gateState.text).toContain('1.1.1-beta.5');
+    expect(gateState.text).toContain('1.1.1-beta.6');
     expect(gateState.text).toMatch(/timestamp/i);
     expect(gateState.text).toMatch(/error codes\/summaries/i);
     expect(gateState.text).toMatch(/sanitized/i);
@@ -47,7 +47,7 @@ test('fresh profile enforces beta onboarding consent gate and #533 structured-on
     await onboarding.waitForLoadState('domcontentloaded');
     await expect(onboarding.getByRole('heading', { name: 'Welcome to ClearChoice Beta' })).toBeVisible();
     const onboardingText = await onboarding.locator('[data-onboarding-consent]').textContent();
-    expect(onboardingText).toContain('1.1.1-beta.5');
+    expect(onboardingText).toContain('1.1.1-beta.6');
     expect(onboardingText).toMatch(/Event timestamp/i);
     expect(onboardingText).toMatch(/Error code and sanitized error summary/i);
     expect(onboardingText).toMatch(/What is never sent/i);
@@ -64,7 +64,7 @@ test('fresh profile enforces beta onboarding consent gate and #533 structured-on
     const storedConsent = (await runtime.storage()).betaTelemetry as Record<string, unknown>;
     expect(storedConsent).toMatchObject({
       version: 1,
-      build: '1.1.1-beta.5',
+      build: '1.1.1-beta.6',
       accepted: true,
     });
     expect(typeof storedConsent.acceptedAt).toBe('string');

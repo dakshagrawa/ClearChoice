@@ -189,9 +189,9 @@ h2 {
 }
 
 button {
-  min-width: 28px;
-  min-height: 28px;
-  padding: 4px 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 10px;
   border: 1px solid var(--cc-border);
   border-radius: 999px;
   background: var(--cc-btn-bg);
@@ -389,9 +389,9 @@ p {
 
 .cc-show-btn {
   flex: 0 0 auto;
-  min-height: 26px;
+  min-height: 44px;
   min-width: 44px;
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 999px;
   border-color: transparent;
   background: transparent;
@@ -491,8 +491,8 @@ p {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 36px;
-  padding: 6px 13px;
+  min-height: 44px;
+  padding: 6px 14px;
   border-radius: 999px;
   border: 1px solid var(--cc-border);
   background: var(--cc-surface);

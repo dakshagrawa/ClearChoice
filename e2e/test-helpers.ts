@@ -5,7 +5,7 @@ import type { PackagedRuntime } from './packaged-runtime';
 
 export const SEEDED_BETA_TELEMETRY = {
   version: 1,
-  build: '1.1.1-beta.5',
+  build: '1.1.1-beta.6',
   accepted: true,
   acceptedAt: '2026-12-30T00:00:00.000Z',
   installId: '11111111-1111-4111-8111-111111111111',
