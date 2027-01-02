@@ -49,9 +49,9 @@ test('fresh profile enforces beta onboarding consent gate and #533 structured-on
     const onboardingText = await onboarding.locator('[data-onboarding-consent]').textContent();
     expect(onboardingText).toContain('1.1.1-beta.6');
     expect(onboardingText).toMatch(/Event timestamp/i);
-    expect(onboardingText).toMatch(/Error code and sanitized error summary/i);
-    expect(onboardingText).toMatch(/What is never sent/i);
-    expect(onboardingText).toMatch(/Website URLs or domains/i);
+    expect(onboardingText).toMatch(/Error code (?:and|&) sanitized error summary/i);
+    expect(onboardingText).toMatch(/Never sent/i);
+    expect(onboardingText).toMatch(/Website URLs or (?:store )?domains/i);
 
     // 3. Accepting consent persists betaTelemetry, transitions onboarding to ready, and unlocks popup.
     const acceptButton = onboarding.getByRole('button', { name: 'Enable Beta Telemetry & Continue' });

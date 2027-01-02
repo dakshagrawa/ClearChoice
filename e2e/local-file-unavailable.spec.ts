@@ -32,7 +32,7 @@ test('owned local HTML without explicit approval is denied without content injec
     if (!visibleFileTarget) await popup.click('[data-action="analyze"]');
     const expected = visibleFileTarget
       ? 'Select Analyze this page to check this document locally.'
-      : 'Chrome does not allow ClearChoice to analyze this page.';
+      : 'Chrome does not allow ClearChoice to analyze this page. For local HTML files, turn on “Allow access to file URLs” in Chrome extension details.';
     await popup.wait(`document.querySelector('[data-analysis-status]').textContent === ${JSON.stringify(expected)}`);
     await pageSession.send('Runtime.evaluate', { expression: 'true' });
     expect(contentInjected).toBe(false);

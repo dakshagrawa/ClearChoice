@@ -175,11 +175,13 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
     await openReviewTab(popup);
     await popup.click('[data-action="review-refresh"]');
     await popup.wait(`document.querySelectorAll('[data-review-id]').length === 1`);
+    await popup.click('[data-review-id] summary');
     await popup.click('[data-action="review-as-subscription"]');
     expect(await popup.evaluate(`['merchant','amount','currency','cadence'].map(n=>document.querySelector('[name="'+n+'"]').value)`)).toEqual(['','','','']);
     await popup.click('[data-subscription-action="cancel"]');
     expect((await runtime.storage()).subscriptions ?? []).toEqual([]);
     await openReviewTab(popup);
+    await popup.click('[data-review-id] summary');
     await popup.click('[data-action="review-as-subscription"]');
     for(const [name,value] of Object.entries({merchant:'Fake local membership',amount:'12.00',currency:'USD',cadence:'monthly'})) await popup.fill(name,value);
     await popup.click('[data-subscription-editor] [type="submit"]');
@@ -308,7 +310,7 @@ test('no-host native openPopup Analyze honestly denies without activeTab (NOT hu
     await popup.click('[data-action="analyze"]');
     // openPopup() is real Chrome UI, but unlike a human toolbar invocation it does
     // not acquire activeTab. Never seed a host grant to turn this denial into success.
-    await popup.wait(`document.querySelector('[data-analysis-status]').textContent === 'Chrome does not allow ClearChoice to analyze this page.'`);
+    await popup.wait(`document.querySelector('[data-analysis-status]').textContent.startsWith('Chrome does not allow ClearChoice to analyze this page.')`);
     await expect(runtime.page.locator('[data-clearchoice-panel]')).toHaveCount(0);
     expect((await runtime.storage()).reviewHistory ?? []).toEqual([]);
     expect(await badge(runtime)).toBe('');
@@ -345,6 +347,7 @@ test('pre-granted packaged pruning of synthetic aged production finding preserve
     await openReviewTab(popup);
     await popup.click('[data-action="review-refresh"]');
     await popup.wait(`document.querySelectorAll('[data-review-id]').length === 1`);
+    await popup.click('[data-review-id] summary');
     await popup.click('[data-action="review-as-subscription"]');
     for (const [name,value] of Object.entries({merchant:'Local pruning membership',amount:'12.00',currency:'USD',cadence:'monthly'})) await popup.fill(name,value);
     await popup.click('[data-subscription-editor] [type="submit"]');

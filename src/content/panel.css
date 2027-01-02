@@ -225,7 +225,7 @@ button:disabled {
 }
 
 button:focus-visible {
-  outline: 2.5px solid var(--cc-focus);
+  outline: 3px solid var(--cc-focus);
   outline-offset: 2px;
 }
 
