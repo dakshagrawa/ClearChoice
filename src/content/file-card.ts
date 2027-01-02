@@ -235,12 +235,18 @@ export function renderFileCard(
   let closingAlivePort = false;
   const onAliveDisconnect = () => {
     if (closingAlivePort) return;
-    if (owned === host) removeFileCard();
+    // Only auto-remove when the extension context is invalidated (e.g., file URL access revoked or extension reloaded),
+    // not on a benign MV3 service worker idle sleep.
+    const runtimeAlive = typeof chrome !== 'undefined' && typeof chrome.runtime?.id === 'string' && chrome.runtime.id.length > 0;
+    if (!runtimeAlive && owned === host) removeFileCard();
   };
   try {
     if (typeof chrome !== 'undefined' && typeof chrome.runtime?.connect === 'function') {
-      alivePort = chrome.runtime.connect({ name: FILE_CARD_ALIVE_PORT });
-      alivePort.onDisconnect?.addListener(onAliveDisconnect);
+      const candidate = chrome.runtime.connect({ name: FILE_CARD_ALIVE_PORT });
+      if (candidate?.name === FILE_CARD_ALIVE_PORT) {
+        alivePort = candidate;
+        alivePort.onDisconnect?.addListener(onAliveDisconnect);
+      }
     }
   } catch {
     alivePort = undefined;

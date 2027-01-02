@@ -56,10 +56,11 @@ it('renders deadline duration cue pills and normalizes mismatched (kind, reason)
   expect(root.textContent).not.toContain('Preselected paid option detected ($5).');
 });
 
-it('removes the local file card automatically when its alive port disconnects', () => {
+it('removes the local file card when extension context invalidates and keeps it on benign worker idle', () => {
   const listeners: (() => void)[] = [];
   const disconnect = vi.fn();
-  const connect = vi.fn(() => ({
+  const connect = vi.fn((info?: { name?: string }) => ({
+    name: info?.name,
     onDisconnect: {
       addListener: (fn: () => void) => { listeners.push(fn); },
       removeListener: (fn: () => void) => {
@@ -69,8 +70,9 @@ it('removes the local file card automatically when its alive port disconnects', 
     },
     disconnect,
   }));
+  const runtime: { id?: string; connect: typeof connect } = { id: 'extension-id', connect };
   const previousChrome = (globalThis as { chrome?: unknown }).chrome;
-  (globalThis as { chrome?: unknown }).chrome = { runtime: { connect } };
+  (globalThis as { chrome?: unknown }).chrome = { runtime };
   const onCleanup = vi.fn();
   try {
     renderFileCard(
@@ -83,6 +85,12 @@ it('removes the local file card automatically when its alive port disconnects', 
     expect(connect).toHaveBeenCalledWith({ name: 'CLEARCHOICE_FILE_CARD_ALIVE_V1' });
     expect(document.querySelector('[data-clearchoice-panel]')).not.toBeNull();
     expect(listeners).toHaveLength(1);
+    // Benign worker idle disconnect while runtime.id is still valid must preserve the card.
+    listeners[0]();
+    expect(document.querySelector('[data-clearchoice-panel]')).not.toBeNull();
+    expect(onCleanup).not.toHaveBeenCalled();
+    // Extension reload / file URL access revocation clears runtime.id and removes the card.
+    runtime.id = undefined;
     listeners[0]();
     expect(document.querySelector('[data-clearchoice-panel]')).toBeNull();
     expect(onCleanup).toHaveBeenCalledTimes(1);
