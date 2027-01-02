@@ -386,6 +386,7 @@ for (const theme of ['light', 'dark'] as const) {
       await openReviewTab(popup);
       await popup.click('[data-action="review-refresh"]');
       await popup.wait(`document.querySelectorAll('[data-review-id]').length === 1 && !document.querySelector('[data-action="review-refresh"]').disabled`);
+      await popup.click('[data-review-id] summary');
       await popup.click('[data-action="review-as-subscription"]');
       await keyboardCancel(popup);
       await openSavedTab(popup);
