@@ -1203,7 +1203,12 @@ a {
 
 @media (max-width: 360px) {
   main { padding: 10px; }
-  .popup-header { padding: 6px 8px 4px 10px; }
+  .popup-header { padding: 6px 8px 4px 8px; gap: 4px; flex-wrap: wrap; }
+  .cc-brand { gap: 5px; }
+  .cc-header-right { gap: 2px; flex-wrap: wrap; }
+  h1 { font-size: 0.88rem; }
+  .cc-global-pill { padding: 2px 7px; font-size: 0.7rem; }
+  .cc-header-feedback { padding: 4px 6px; font-size: 0.72rem; }
   .cc-tab { font-size: 0.74rem; padding: 4px 2px; }
   .cc-form-grid,
   .cc-form-grid-even { grid-template-columns: 1fr; }
