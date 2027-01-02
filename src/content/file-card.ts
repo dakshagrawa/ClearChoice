@@ -117,6 +117,10 @@ export function renderFileCard(
         );
     const cue = extractSummaryCue(finding.kind, summary);
     const labelText = liveTitles[finding.kind];
+    const tone = finding.kind === 'preselected-addon' || finding.kind === 'disclosed-fee' || finding.kind === 'deadline-countdown-message' || finding.kind === 'cancellation-restriction' ? 'warn' : 'info';
+
+    const rowBar = document.createElement('div');
+    rowBar.className = 'cc-row-bar';
 
     const disclosure = document.createElement('button');
     disclosure.type = 'button';
@@ -124,6 +128,11 @@ export function renderFileCard(
     disclosure.dataset.findingDisclosure = '';
     disclosure.setAttribute('aria-label', labelText);
     disclosure.setAttribute('aria-expanded', 'false');
+
+    const dot = document.createElement('span');
+    dot.className = 'cc-row-dot';
+    dot.dataset.tone = tone;
+    dot.setAttribute('aria-hidden', 'true');
 
     const textWrap = document.createElement('span');
     textWrap.className = 'disclosure-text';
@@ -139,11 +148,28 @@ export function renderFileCard(
       cueTag.textContent = cue;
       headRow.append(cueTag);
     }
-    const preview = document.createElement('span');
-    preview.className = 'disclosure-preview';
-    preview.textContent = summary;
-    textWrap.append(headRow, preview);
-    disclosure.append(textWrap);
+    textWrap.append(headRow);
+    disclosure.append(dot, textWrap);
+
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'cc-show-btn';
+    action.dataset.showOnPage = '';
+    action.textContent = show ? 'Show' : 'Unavailable';
+    action.setAttribute('aria-label', show ? `Show ${labelText} on page` : `Show on page unavailable for ${labelText}`);
+    action.disabled = !show;
+    action.addEventListener('click', () => {
+      const shown = show?.(index);
+      if (shown === false) {
+        action.textContent = 'Source unavailable';
+        action.disabled = true;
+      } else if (shown === true) {
+        action.textContent = 'Highlighted on page';
+        window.setTimeout(() => {
+          if (action.isConnected && !action.disabled) action.textContent = 'Show';
+        }, 2500);
+      }
+    });
 
     const excerpt = document.createElement('p');
     excerpt.className = 'evidence';
@@ -154,27 +180,10 @@ export function renderFileCard(
 
     const footerRow = document.createElement('div');
     footerRow.className = 'finding-footer';
-    const action = document.createElement('button');
-    action.type = 'button';
-    action.dataset.showOnPage = '';
-    action.textContent = show ? 'Show on page' : 'Show on page unavailable';
-    action.disabled = !show;
-    action.addEventListener('click', () => {
-      const shown = show?.(index);
-      if (shown === false) {
-        action.textContent = 'Source unavailable';
-        action.disabled = true;
-      } else if (shown === true) {
-        action.textContent = 'Highlighted on page';
-        window.setTimeout(() => {
-          if (action.isConnected && !action.disabled) action.textContent = 'Show on page';
-        }, 2500);
-      }
-    });
     const tag = document.createElement('span');
     tag.className = 'cc-page-only-tag';
-    tag.textContent = 'Page-only observation — not saved';
-    footerRow.append(action, tag);
+    tag.textContent = 'Page-only — not saved';
+    footerRow.append(tag);
 
     const details = document.createElement('div');
     details.id = `file-finding-${index}`;
@@ -189,7 +198,8 @@ export function renderFileCard(
 
     const heading = document.createElement('h3');
     heading.append(disclosure);
-    item.append(heading, details);
+    rowBar.append(heading, action);
+    item.append(rowBar, details);
 
     const target = containers.get(index)!;
     if (target !== body && !target.isConnected && !target.parentElement) body.append(target);

@@ -8,6 +8,9 @@ import {
 const app = document.querySelector<HTMLElement>('#app');
 if (!app) throw new Error('ClearChoice onboarding root is missing.');
 
+const CHECK_ICON = '<svg class="cc-ledger-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.2 8.2L6.4 11.4L12.8 4.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const BAN_ICON = '<svg class="cc-ledger-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.4"/><path d="M4.2 11.8L11.8 4.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -42,39 +45,39 @@ app.innerHTML = `
       <header class="cc-header">
         <div class="cc-brand">
           ${CLEARCHOICE_MARK_SVG}
-          <h1>Welcome to ClearChoice Beta</h1>
+          <div class="cc-title-group">
+            <h1>Welcome to ClearChoice Beta</h1>
+            <span class="cc-version" data-build-badge></span>
+          </div>
         </div>
-        <span class="cc-build-pill" data-build-badge></span>
       </header>
 
       <section class="cc-section" data-onboarding-consent aria-labelledby="consent-heading">
-        <h2 id="consent-heading">One-time beta telemetry consent</h2>
+        <h2 id="consent-heading" hidden>One-time beta telemetry consent</h2>
         <p class="cc-lead">
-          Anonymous crash and aggregate usage telemetry is required for this beta testing build (<span data-build-inline></span>) only. It will be removed or made optional before any public Chrome Web Store release.
+          ClearChoice checks checkout pages locally for recurring charges, fees, and urgency cues.
+        </p>
+        <p class="cc-beta-note">
+          Anonymous crash and aggregate usage telemetry is required for this beta build (<span data-build-inline></span>) only. It will be removed or made optional before public Chrome Web Store release.
         </p>
 
-        <div class="cc-grid">
-          <div class="cc-panel">
-            <h2>What is sent</h2>
+        <div class="cc-ledger">
+          <div class="cc-ledger-col">
+            <h2>Sent anonymously</h2>
             <ul>
-              <li>Event type (for example: scan, site toggle, worker error, feedback opened)</li>
-              <li>Event timestamp</li>
-              <li>Build version (<span data-build-list></span>)</li>
-              <li>Coarse OS family (for example: Windows, macOS, Linux, ChromeOS)</li>
-              <li>Chrome major version number</li>
-              <li>Random anonymous install ID</li>
-              <li>Finding count (number only)</li>
-              <li>Error code and sanitized error summary on worker errors (up to 120 characters, with URLs, paths, emails, quotes, and sensitive tokens stripped)</li>
+              <li>${CHECK_ICON}<span>Event type, event timestamp &amp; build (<span data-build-list></span>)</span></li>
+              <li>${CHECK_ICON}<span>Coarse OS family &amp; Chrome major version</span></li>
+              <li>${CHECK_ICON}<span>Random anonymous install ID &amp; finding count</span></li>
+              <li>${CHECK_ICON}<span>Error code &amp; sanitized error summary (&le;120 characters; URLs, paths, emails, quotes, and sensitive tokens stripped)</span></li>
             </ul>
           </div>
-          <div class="cc-panel">
-            <h2>What is never sent</h2>
+          <div class="cc-ledger-col">
+            <h2>Never sent</h2>
             <ul>
-              <li>Website URLs or domains</li>
-              <li>Page text or checkout excerpts</li>
-              <li>Prices or billing details</li>
-              <li>Saved subscriptions or review history</li>
-              <li>Personal or payment information</li>
+              <li>${BAN_ICON}<span>Website URLs or store domains</span></li>
+              <li>${BAN_ICON}<span>Page text, checkout excerpts, or prices</span></li>
+              <li>${BAN_ICON}<span>Saved subscriptions or review history</span></li>
+              <li>${BAN_ICON}<span>Personal, account, or payment info</span></li>
             </ul>
           </div>
         </div>
@@ -93,7 +96,7 @@ app.innerHTML = `
           <p data-ready-summary>ClearChoice Beta is unlocked for this build.</p>
         </div>
         <p>
-          To get started, pin ClearChoice in Chrome&rsquo;s toolbar and open it from the toolbar icon or press <kbd class="cc-kbd">Ctrl+Shift+Y</kbd>.
+          Pin ClearChoice in Chrome&rsquo;s toolbar and open it from the icon or press <kbd class="cc-kbd">Ctrl+Shift+Y</kbd>.
         </p>
         <p class="cc-muted">
           You can close this tab whenever you&rsquo;re ready.
@@ -107,7 +110,7 @@ app.innerHTML = `
   </main>
 `;
 
-app.querySelector<HTMLElement>('[data-build-badge]')!.textContent = `Build ${BETA_BUILD_ID}`;
+app.querySelector<HTMLElement>('[data-build-badge]')!.textContent = BETA_BUILD_ID;
 app.querySelector<HTMLElement>('[data-build-inline]')!.textContent = BETA_BUILD_ID;
 app.querySelector<HTMLElement>('[data-build-list]')!.textContent = BETA_BUILD_ID;
 
@@ -165,7 +168,7 @@ async function checkInitialConsent(): Promise<void> {
     }
     clearError();
     acceptButton.disabled = false;
-    statusLine.textContent = 'Click above to enable anonymous beta telemetry and unlock ClearChoice.';
+    statusLine.textContent = 'Required to unlock ClearChoice Beta.';
   } catch {
     if (!app!.isConnected) return;
     acceptButton.disabled = false;

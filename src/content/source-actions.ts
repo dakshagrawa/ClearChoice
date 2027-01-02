@@ -82,7 +82,7 @@ export function createSourceActions(findings: readonly ViewFinding[], live: () =
     nodes = entry.elements!.map(() => {
       const node = doc.createElement('div'); overlays.add(node);
       node.dataset.clearchoiceSourceOutline = ''; node.setAttribute('aria-hidden', 'true');
-      node.style.cssText = 'all:initial;position:fixed;box-sizing:border-box;pointer-events:none!important;z-index:2147483646;border:3px solid #376be6;border-radius:3px;';
+      node.style.cssText = 'all:initial;position:fixed;box-sizing:border-box;pointer-events:none!important;z-index:2147483646;border:2.5px solid #1f51b5;border-radius:8px;box-shadow:0 0 0 4px rgba(31,81,181,0.16);';
       doc.documentElement.append(node); return node;
     });
     current = id; position();

@@ -55,7 +55,7 @@ function value(root: HTMLElement, name: string, value: string) {
 function fill(root: HTMLElement) {
   value(root, 'merchant', '  Acme  ');
   value(root, 'amount', '10.00');
-  value(root, 'currency', 'usd');
+  value(root, 'currency', 'USD');
   value(root, 'cadence', 'monthly');
   value(root, 'nextBillingDate', '2026-10-01');
   value(root, 'notes', 'Family plan');
@@ -476,7 +476,7 @@ it('associates field errors and focuses the first invalid field without losing i
   const amount = root.querySelector<HTMLInputElement>('[name="amount"]')!;
   expect(document.activeElement).toBe(amount);
   expect(amount.getAttribute('aria-invalid')).toBe('true');
-  expect(document.getElementById(amount.getAttribute('aria-describedby')!)?.textContent).toContain('two decimal');
+  expect(document.getElementById(amount.getAttribute('aria-describedby')!)?.textContent).toContain('12.99');
   expect(root.querySelector<HTMLInputElement>('[name="merchant"]')!.value).toBe('  Acme  ');
 });
 

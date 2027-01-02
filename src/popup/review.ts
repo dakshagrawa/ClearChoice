@@ -119,69 +119,73 @@ export function mountReview(
     row.className = 'cc-item-card';
     row.dataset.reviewId = item.id;
 
-    const meta = document.createElement('div');
-    meta.className = 'cc-item-meta';
-    const stateTag = document.createElement('span');
-    stateTag.className = item.status === 'needs-review' ? 'cc-tag cc-tag-warn' : 'cc-tag cc-tag-accent';
-    stateTag.textContent = item.status === 'needs-review' ? 'Needs review' : 'Reviewed';
-    const signalTag = document.createElement('span');
-    signalTag.className = 'cc-tag';
-    signalTag.textContent = item.kind === 'recurring-charge' ? 'Recurring charge' : 'Selected paid option';
-    meta.append(stateTag, signalTag);
+    const head = document.createElement('div');
+    head.className = 'cc-review-row-head';
 
+    const dot = document.createElement('span');
+    dot.className = 'cc-row-dot';
+    dot.dataset.tone = item.status === 'needs-review' ? 'warn' : 'info';
+    dot.setAttribute('aria-hidden', 'true');
+
+    const textWrap = document.createElement('div');
+    textWrap.className = 'cc-review-row-text';
     const heading = document.createElement('h3');
     heading.textContent = item.origin;
+    const sub = document.createElement('span');
+    sub.className = 'cc-review-row-sub';
+    sub.textContent = item.screenedExcerpt;
+    textWrap.append(heading, sub);
 
-    const excerpt = document.createElement('p');
-    excerpt.className = 'cc-quote';
-    excerpt.textContent = item.screenedExcerpt;
+    const iconActions = document.createElement('div');
+    iconActions.className = 'cc-review-icons';
 
-    const details = document.createElement('details');
-    const summary = document.createElement('summary');
-    summary.textContent = 'Details';
-    const body = document.createElement('div');
-    body.className = 'cc-details-body';
-    const diagnostic = document.createElement('p');
-    diagnostic.textContent = `ID: ${item.id} · ${item.kind} (${item.reason})`;
-    body.append(diagnostic);
-    for (const [label, instant] of [['First seen', item.firstSeen], ['Latest seen', item.latestSeen]]) {
-      const paragraph = document.createElement('p');
-      const time = document.createElement('time');
-      time.dateTime = instant;
-      time.textContent = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(instant));
-      paragraph.append(`${label}: `, time);
-      body.append(paragraph);
-    }
-    details.append(summary, body);
-
-    const actions = document.createElement('div');
-    actions.className = 'cc-btn-row';
     const confirmBox = document.createElement('div');
     confirmBox.hidden = true;
 
-    const confirmSub = document.createElement('button');
-    confirmSub.type = 'button';
-    confirmSub.dataset.action = 'review-as-subscription';
-    confirmSub.dataset.reviewMutation = '';
-    confirmSub.textContent = 'Save subscription';
-    confirmSub.setAttribute('aria-label', `Review observation ${item.id} from ${item.origin} as subscription`);
-    confirmSub.addEventListener('click', () => { if (!mutating && row.isConnected) reviewAsSubscription?.(item, confirmSub); });
-
     const mark = document.createElement('button');
     mark.type = 'button';
+    mark.className = 'cc-icon-btn';
     mark.dataset.action = 'review-mark';
     mark.dataset.reviewMutation = '';
     mark.dataset.reviewed = String(item.status === 'reviewed');
-    mark.textContent = item.status === 'reviewed' ? 'Reviewed' : 'Mark reviewed';
+    const markSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    markSvg.setAttribute('width', '15');
+    markSvg.setAttribute('height', '15');
+    markSvg.setAttribute('viewBox', '0 0 16 16');
+    markSvg.setAttribute('fill', 'none');
+    markSvg.setAttribute('aria-hidden', 'true');
+    const markPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    markPath.setAttribute('d', 'M3.2 8.2L6.4 11.4L12.8 4.8');
+    markPath.setAttribute('stroke', 'currentColor');
+    markPath.setAttribute('stroke-width', '1.7');
+    markPath.setAttribute('stroke-linecap', 'round');
+    markPath.setAttribute('stroke-linejoin', 'round');
+    markSvg.append(markPath);
+    mark.append(markSvg);
     mark.setAttribute('aria-label', `Mark observation ${item.id} from ${item.origin} reviewed`);
+    mark.title = item.status === 'reviewed' ? 'Reviewed' : 'Mark reviewed';
     mark.addEventListener('click', () => { void mutate({ type: CLEARCHOICE_REVIEW_MARK, version: 1, id: item.id }); });
 
     const remove = document.createElement('button');
     remove.type = 'button';
+    remove.className = 'cc-icon-btn';
     remove.dataset.action = 'review-delete';
     remove.dataset.reviewMutation = '';
-    remove.textContent = 'Delete';
+    const removeSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    removeSvg.setAttribute('width', '15');
+    removeSvg.setAttribute('height', '15');
+    removeSvg.setAttribute('viewBox', '0 0 16 16');
+    removeSvg.setAttribute('fill', 'none');
+    removeSvg.setAttribute('aria-hidden', 'true');
+    const removePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    removePath.setAttribute('d', 'M4.2 4.2L11.8 11.8M11.8 4.2L4.2 11.8');
+    removePath.setAttribute('stroke', 'currentColor');
+    removePath.setAttribute('stroke-width', '1.7');
+    removePath.setAttribute('stroke-linecap', 'round');
+    removeSvg.append(removePath);
+    remove.append(removeSvg);
     remove.setAttribute('aria-label', `Delete observation ${item.id} from ${item.origin}`);
+    remove.title = 'Delete';
     remove.addEventListener('click', () => {
       if (mutating) return;
       confirmBox.hidden = false;
@@ -214,8 +218,48 @@ export function mountReview(
       cancelBtn.focus();
     });
 
-    actions.append(confirmSub, mark, remove);
-    row.append(meta, heading, excerpt, details, actions, confirmBox);
+    iconActions.append(mark, remove);
+    head.append(dot, textWrap, iconActions);
+
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = item.status === 'needs-review' ? 'Needs review · Details' : 'Reviewed · Details';
+    const body = document.createElement('div');
+    body.className = 'cc-details-body';
+    const meta = document.createElement('div');
+    meta.className = 'cc-item-meta';
+    const stateTag = document.createElement('span');
+    stateTag.className = item.status === 'needs-review' ? 'cc-tag cc-tag-warn' : 'cc-tag cc-tag-accent';
+    stateTag.textContent = item.status === 'needs-review' ? 'Needs review' : 'Reviewed';
+    const signalTag = document.createElement('span');
+    signalTag.className = 'cc-tag';
+    signalTag.textContent = item.kind === 'recurring-charge' ? 'Recurring charge' : 'Selected paid option';
+    meta.append(stateTag, signalTag);
+    const diagnostic = document.createElement('p');
+    diagnostic.textContent = `ID: ${item.id} · ${item.kind} (${item.reason})`;
+    body.append(meta, diagnostic);
+    for (const [label, instant] of [['First seen', item.firstSeen], ['Latest seen', item.latestSeen]]) {
+      const paragraph = document.createElement('p');
+      const time = document.createElement('time');
+      time.dateTime = instant;
+      time.textContent = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(instant));
+      paragraph.append(`${label}: `, time);
+      body.append(paragraph);
+    }
+    const actions = document.createElement('div');
+    actions.className = 'cc-btn-row';
+    const confirmSub = document.createElement('button');
+    confirmSub.type = 'button';
+    confirmSub.dataset.action = 'review-as-subscription';
+    confirmSub.dataset.reviewMutation = '';
+    confirmSub.textContent = 'Save subscription';
+    confirmSub.setAttribute('aria-label', `Review observation ${item.id} from ${item.origin} as subscription`);
+    confirmSub.addEventListener('click', () => { if (!mutating && row.isConnected) reviewAsSubscription?.(item, confirmSub); });
+    actions.append(confirmSub);
+    body.append(actions);
+    details.append(summary, body);
+
+    row.append(head, details, confirmBox);
     return row;
   }
 

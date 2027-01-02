@@ -188,14 +188,23 @@ export function renderPanel(
           hasSensitiveSourceEvidence(finding.evidence) || isStructuredSummary(finding.evidence) ? '' : finding.evidence,
         );
     const cue = extractSummaryCue(finding.kind, summary);
+    const tone = finding.kind === 'preselected-addon' || finding.kind === 'disclosed-fee' || finding.kind === 'deadline-countdown-message' || finding.kind === 'cancellation-restriction' ? 'warn' : 'info';
 
     const findingElement = document.createElement('article');
+    const rowBar = document.createElement('div');
+    rowBar.className = 'cc-row-bar';
+
     const disclosure = document.createElement('button');
     disclosure.type = 'button';
     disclosure.className = 'disclosure';
     disclosure.dataset.findingDisclosure = '';
     disclosure.setAttribute('aria-label', finding.title);
     disclosure.setAttribute('aria-expanded', 'false');
+
+    const dot = document.createElement('span');
+    dot.className = 'cc-row-dot';
+    dot.dataset.tone = tone;
+    dot.setAttribute('aria-hidden', 'true');
 
     const textWrap = document.createElement('span');
     textWrap.className = 'disclosure-text';
@@ -211,11 +220,8 @@ export function renderPanel(
       cueTag.textContent = cue;
       headRow.append(cueTag);
     }
-    const preview = document.createElement('span');
-    preview.className = 'disclosure-preview';
-    preview.textContent = summary;
-    textWrap.append(headRow, preview);
-    disclosure.append(textWrap);
+    textWrap.append(headRow);
+    disclosure.append(dot, textWrap);
 
     const details = document.createElement('div');
     details.id = `clearchoice-finding-${index}`;
@@ -230,11 +236,34 @@ export function renderPanel(
     const title = document.createElement('h3');
     title.append(disclosure);
 
+    const show = document.createElement('button');
+    show.type = 'button';
+    show.className = 'cc-show-btn';
+    show.dataset.showOnPage = '';
+    show.textContent = onShowOnPage ? 'Show' : 'Unavailable';
+    show.setAttribute('aria-label', onShowOnPage ? `Show ${finding.title} on page` : `Show on page unavailable for ${finding.title}`);
+    show.disabled = !onShowOnPage;
+    show.addEventListener('click', () => {
+      const shown = onShowOnPage?.(finding.id);
+      if (shown === false) {
+        show.textContent = 'Source unavailable';
+        show.disabled = true;
+      } else if (shown === true) {
+        show.textContent = 'Highlighted on page';
+        window.setTimeout(() => {
+          if (show.isConnected && !show.disabled) show.textContent = 'Show';
+        }, 2500);
+      }
+    });
+
+    rowBar.append(title, show);
+
     const evidence = document.createElement('p');
     evidence.className = 'evidence';
     evidence.textContent = summary;
 
     const explanation = document.createElement('p');
+    explanation.className = 'explanation';
     explanation.textContent = finding.explanation;
 
     const reasonHeading = document.createElement('h4');
@@ -246,31 +275,13 @@ export function renderPanel(
     const footerRow = document.createElement('div');
     footerRow.className = 'finding-footer';
 
-    const show = document.createElement('button');
-    show.type = 'button';
-    show.dataset.showOnPage = '';
-    show.textContent = onShowOnPage ? 'Show on page' : 'Show on page unavailable';
-    show.disabled = !onShowOnPage;
-    show.addEventListener('click', () => {
-      const shown = onShowOnPage?.(finding.id);
-      if (shown === false) {
-        show.textContent = 'Source unavailable';
-        show.disabled = true;
-      } else if (shown === true) {
-        show.textContent = 'Highlighted on page';
-        window.setTimeout(() => {
-          if (show.isConnected && !show.disabled) show.textContent = 'Show on page';
-        }, 2500);
-      }
-    });
-
     const statusTag = document.createElement('span');
     statusTag.className = isPageOnly ? 'cc-page-only-tag' : 'cc-page-only-tag cc-saved-tag';
-    statusTag.textContent = isPageOnly ? 'Page-only observation — not saved' : 'Saved to review history';
+    statusTag.textContent = isPageOnly ? 'Page-only — not saved' : 'Saved to review history';
 
-    footerRow.append(show, statusTag);
-    details.append(explanation, evidence, reasonHeading, reason, footerRow);
-    findingElement.append(title, details);
+    footerRow.append(statusTag);
+    details.append(evidence, explanation, reasonHeading, reason, footerRow);
+    findingElement.append(rowBar, details);
 
     const target = containers.get(index)!;
     if (target !== body && !target.isConnected && !target.parentElement) body.append(target);

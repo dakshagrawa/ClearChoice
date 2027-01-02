@@ -53,7 +53,10 @@ app.innerHTML = `
         ${CLEARCHOICE_MARK_SVG}
         <h1>ClearChoice</h1>
       </div>
-      <span class="cc-global-pill" data-global-pill data-state="unset">Checking…</span>
+      <div class="cc-header-right">
+        <span class="cc-global-pill" data-global-pill data-state="unset">Checking…</span>
+        <button type="button" class="cc-header-feedback" data-action="open-feedback" aria-label="Send feedback">Feedback</button>
+      </div>
     </header>
 
     <section class="cc-consent-gate" data-beta-consent-gate aria-labelledby="beta-consent-heading">
@@ -193,7 +196,6 @@ app.innerHTML = `
 
     <footer class="cc-footer-scope">
       <span class="cc-footer-text">Beta build · Anonymous crash/usage telemetry · No page data sent</span>
-      <button type="button" class="cc-footer-link" data-action="open-feedback">Send feedback</button>
     </footer>
   </div>
 `;
@@ -948,7 +950,7 @@ function findingStatus(count: number): string {
 function analysisStatus(response: AnalyzeResponse): string {
   if (!response.ok) {
     if (response.error === 'local-file-unavailable') return 'Downloaded HTML requires the local-file Analyze flow. Chrome file access alone is not approval.';
-    if (response.error === 'restricted-page') return 'Chrome does not allow ClearChoice to analyze this page.';
+    if (response.error === 'restricted-page') return 'Chrome does not allow ClearChoice to analyze this page. For local HTML files, turn on “Allow access to file URLs” in Chrome extension details.';
     if (response.error === 'injection-failed') return 'Could not analyze this tab. Reload it and try again.';
     return 'Could not analyze this page. Reload and try again.';
   }

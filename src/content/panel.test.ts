@@ -241,7 +241,8 @@ it('displays a compact figure cue pill, single-line preview, and temporary Highl
   }, vi.fn(), [], show);
   const root = panel.shadowRoot!;
   expect(root.querySelector('.cc-cue')?.textContent).toBe('$19.99/mo');
-  expect(root.querySelector('.disclosure-preview')?.textContent).toBe('Recurring charge detected ($19.99 per month).');
+  expect(root.querySelector('.disclosure-preview')).toBeNull();
+  expect(root.querySelector('.evidence')?.textContent).toBe('Recurring charge detected ($19.99 per month).');
   const disclosure = root.querySelector<HTMLButtonElement>('[data-finding-disclosure]')!;
   disclosure.click();
   const action = root.querySelector<HTMLButtonElement>('[data-show-on-page]')!;
@@ -265,7 +266,8 @@ it('renders structured summary only and strips unlabeled tokens even if raw evid
   }, vi.fn());
   const root = panel.shadowRoot!;
   expect(root.querySelector('.cc-cue')?.textContent).toBe('$19.99/mo');
-  expect(root.querySelector('.disclosure-preview')?.textContent).toBe('Automatic renewal language detected ($19.99 per month).');
+  expect(root.querySelector('.disclosure-preview')).toBeNull();
+  expect(root.querySelector('.evidence')?.textContent).toBe('Automatic renewal language detected ($19.99 per month).');
   expect(root.querySelector('.evidence')?.textContent).toBe('Automatic renewal language detected ($19.99 per month).');
   expect(root.textContent).not.toMatch(/Jane|Doe|K9X4M|purple-tiger-42|AB12/i);
 });
@@ -297,8 +299,8 @@ it('renders deadline duration cue pills and normalizes mismatched (kind, reason)
   }, vi.fn());
   const articles = panel.shadowRoot!.querySelectorAll('article');
   expect(articles[0].querySelector('.cc-cue')?.textContent).toBe('15 minutes');
-  expect(articles[0].querySelector('.disclosure-preview')?.textContent).toBe('Deadline or countdown message detected (15 minutes).');
-  expect(articles[1].querySelector('.disclosure-preview')?.textContent).toBe('Recurring charge detected.');
+  expect(articles[0].querySelector('.evidence')?.textContent).toBe('Deadline or countdown message detected (15 minutes).');
+  expect(articles[1].querySelector('.evidence')?.textContent).toBe('Recurring charge detected.');
   expect(articles[1].querySelector('.evidence')?.textContent).toBe('Recurring charge detected.');
   expect(panel.shadowRoot!.textContent).not.toContain('Choice button size difference detected.');
 });

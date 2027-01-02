@@ -299,38 +299,50 @@ export function mountSubscriptions(
       <h3>Add subscription</h3>
       <p class="cc-muted">Do not enter payment or account details.</p>
       <label for="sub-merchant">Merchant
-        <input id="sub-merchant" name="merchant" maxlength="120" required>
+        <input id="sub-merchant" name="merchant" maxlength="120" placeholder="e.g. Northwind Goods" required>
       </label>
-      <label for="sub-amount">Amount
-        <span id="sub-amount-hint" class="cc-field-hint">Positive amount with two decimal places, e.g. 12.99</span>
-        <input id="sub-amount" name="amount" placeholder="12.99" inputmode="decimal" aria-describedby="sub-amount-hint" required>
-      </label>
-      <label for="sub-currency">Currency
-        <span id="sub-currency-hint" class="cc-field-hint">Three-letter ISO code, e.g. USD</span>
-        <input id="sub-currency" name="currency" spellcheck="false" maxlength="3" value="USD" aria-describedby="sub-currency-hint" required>
-      </label>
-      <label for="sub-cadence">Cadence
-        <select id="sub-cadence" name="cadence">
-          <option>weekly</option>
-          <option selected>monthly</option>
-          <option>quarterly</option>
-          <option>yearly</option>
-          <option>custom</option>
-        </select>
-      </label>
-      <label for="sub-custom">Custom cadence description
-        <input id="sub-custom" name="customDescription" maxlength="120">
-      </label>
-      <label for="sub-next">Next billing date (optional)
-        <span id="sub-next-hint" class="cc-field-hint">Format: YYYY-MM-DD</span>
-        <input id="sub-next" name="nextBillingDate" placeholder="YYYY-MM-DD" aria-describedby="sub-next-hint">
+      <div class="cc-form-grid">
+        <label for="sub-amount">Amount
+          <input id="sub-amount" name="amount" placeholder="12.99" inputmode="decimal" required>
+        </label>
+        <label for="sub-currency">Currency
+          <select id="sub-currency" name="currency" required>
+            <option value="USD" selected>USD</option>
+            <option value="EUR">EUR</option>
+            <option value="GBP">GBP</option>
+            <option value="CAD">CAD</option>
+            <option value="AUD">AUD</option>
+            <option value="JPY">JPY</option>
+            <option value="CHF">CHF</option>
+            <option value="INR">INR</option>
+            <option value="MXN">MXN</option>
+            <option value="BRL">BRL</option>
+          </select>
+        </label>
+      </div>
+      <div class="cc-form-grid-even">
+        <label for="sub-cadence">Billing cycle
+          <select id="sub-cadence" name="cadence">
+            <option value="weekly">Weekly</option>
+            <option value="monthly" selected>Monthly</option>
+            <option value="quarterly">Quarterly</option>
+            <option value="yearly">Yearly</option>
+            <option value="custom">Custom</option>
+          </select>
+        </label>
+        <label for="sub-next">Next bill date (optional)
+          <input id="sub-next" name="nextBillingDate" placeholder="YYYY-MM-DD">
+        </label>
+      </div>
+      <label for="sub-custom">Custom schedule
+        <input id="sub-custom" name="customDescription" maxlength="120" placeholder="e.g. Every 6 weeks">
       </label>
       <label for="sub-notes">Notes (optional)
-        <textarea id="sub-notes" name="notes" maxlength="500"></textarea>
+        <textarea id="sub-notes" name="notes" maxlength="500" placeholder="Reminder or cancellation details"></textarea>
       </label>
       <div class="cc-btn-row">
-        <button type="button" data-subscription-action="cancel">Cancel</button>
         <button type="submit" class="cc-btn-primary">Save subscription</button>
+        <button type="button" data-subscription-action="cancel">Cancel</button>
       </div>
     </form>`;
     const element = editor.querySelector('form')!;
@@ -355,18 +367,30 @@ export function mountSubscriptions(
       provenance.className = 'cc-quote';
       provenance.textContent = `Observation only — ${source.origin} · ${source.kind} · ${source.screenedExcerpt}. Complete the fields yourself; only Save subscription confirms.`;
       element.querySelector('h3')!.after(provenance);
-      (element.elements.namedItem('currency') as HTMLInputElement).value = '';
+      const currencySelect = element.elements.namedItem('currency') as HTMLSelectElement;
+      const blankCurrency = document.createElement('option');
+      blankCurrency.value = '';
+      blankCurrency.textContent = 'Choose';
+      currencySelect.prepend(blankCurrency);
+      currencySelect.value = '';
       const cadence = element.elements.namedItem('cadence') as HTMLSelectElement;
       const blank = document.createElement('option');
       blank.value = '';
-      blank.textContent = 'Choose cadence';
+      blank.textContent = 'Choose cycle';
       cadence.prepend(blank);
       cadence.value = '';
     }
     if (entry) {
       element.querySelector('h3')!.textContent = 'Edit subscription';
+      const currencySelect = element.elements.namedItem('currency') as HTMLSelectElement;
+      if (entry.currency && !Array.from(currencySelect.options).some((opt) => opt.value === entry.currency)) {
+        const extra = document.createElement('option');
+        extra.value = entry.currency;
+        extra.textContent = entry.currency;
+        currencySelect.append(extra);
+      }
       for (const name of ['merchant', 'amount', 'currency', 'cadence', 'customDescription', 'nextBillingDate', 'notes'] as const) {
-        (element.elements.namedItem(name) as HTMLInputElement).value = entry[name] ?? '';
+        (element.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement).value = entry[name] ?? '';
       }
     }
     const custom = element.querySelector<HTMLInputElement>('[name="customDescription"]')!.closest('label')!;
@@ -399,13 +423,13 @@ export function mountSubscriptions(
       if (!isSubscriptionFields(fields)) {
         const baseline = { merchant: 'Merchant', amount: '1.00', currency: 'USD', cadence: 'monthly' };
         const messages: Record<string, string> = {
-          merchant: 'Enter a merchant without payment, account or URL details.',
-          amount: 'Enter a positive amount with two decimal places, such as 12.99.',
-          currency: 'Enter a supported three-letter currency code.',
-          cadence: 'Choose a cadence.',
-          customDescription: 'Describe the cadence without payment, account or URL details.',
-          nextBillingDate: 'Enter a valid date as YYYY-MM-DD.',
-          notes: 'Use plain notes without payment, account or URL details.',
+          merchant: 'Enter a merchant name without payment, account, or URL details.',
+          amount: 'Enter an amount like 12.99.',
+          currency: 'Choose a currency.',
+          cadence: 'Choose a billing cycle.',
+          customDescription: 'Describe the schedule without payment, account, or URL details.',
+          nextBillingDate: 'Use the format YYYY-MM-DD.',
+          notes: 'Use plain notes without payment, account, or URL details.',
         };
         let first: HTMLElement | undefined;
         for (const name of Object.keys(messages)) {

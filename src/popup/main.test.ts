@@ -614,7 +614,7 @@ it('uses a neutral unsupported checkout message without implying a language fail
 
 it('uses the exact restricted-page status', async () => {
   const app = await renderPopup({ ok: false, error: 'restricted-page' });
-  expect(app.querySelector('[data-analysis-status]')?.textContent).toBe('Chrome does not allow ClearChoice to analyze this page.');
+  expect(app.querySelector('[data-analysis-status]')?.textContent).toBe('Chrome does not allow ClearChoice to analyze this page. For local HTML files, turn on “Allow access to file URLs” in Chrome extension details.');
 });
 
 it('uses the exact generic injection failure status', async () => {
