@@ -8,7 +8,7 @@ import { readCandidateVersionMapping } from '../scripts/release-artifact.mjs';
 
 const verifier = resolve(process.cwd(), 'scripts/verify-package.mjs');
 const repositoryRoot = process.cwd();
-const candidatePackageVersion = '1.1.1-beta.5';
+const candidatePackageVersion = '1.1.1-beta.6';
 const candidateChromeVersion = '1.1.1';
 const candidateArchive = `ClearChoice-v${candidatePackageVersion}-unpacked.zip`;
 const allowedWorkerUrls = new Set([
@@ -266,7 +266,7 @@ test.each([
   ['popup/main.js', 'popup/main.js'],
   ['onboarding/main.js', 'onboarding/main.js'],
   ['popup/worker.js', 'popup/worker.js'],
-])('package verifier still rejects fetch in non-root-worker asset %s for 1.1.1-beta.5', (_label, relativePath) => {
+])('package verifier still rejects fetch in non-root-worker asset %s for 1.1.1-beta.6', (_label, relativePath) => {
   const directory = mkdtempSync(join(tmpdir(), 'clearchoice-dist-'));
   writeMinimalDist(directory, {
     files: {
@@ -284,7 +284,7 @@ test.each([
   }
 });
 
-test('package verifier allows scoped worker fetch with exact telemetry endpoint only for 1.1.1-beta.5', () => {
+test('package verifier allows scoped worker fetch with exact telemetry endpoint only for 1.1.1-beta.6', () => {
   const allowedDir = mkdtempSync(join(tmpdir(), 'clearchoice-dist-'));
   const wrongVersionDir = mkdtempSync(join(tmpdir(), 'clearchoice-dist-'));
   const workerSource = 'fetch("https://clearchoice-beta-service.daksh07.workers.dev/api/telemetry");';
@@ -320,7 +320,7 @@ test.each([
   ['fetch with non-telemetry allowlisted URL', 'fetch("https://netflix.com");'],
   ['XMLHttpRequest in worker.js', 'new XMLHttpRequest();'],
   ['WebSocket in worker.js', 'new WebSocket("wss://clearchoice-beta-service.daksh07.workers.dev");'],
-])('package verifier rejects unsafe worker.js pattern for 1.1.1-beta.5: %s', (_label, workerSource) => {
+])('package verifier rejects unsafe worker.js pattern for 1.1.1-beta.6: %s', (_label, workerSource) => {
   const directory = mkdtempSync(join(tmpdir(), 'clearchoice-dist-'));
   writeMinimalDist(directory, { files: { 'worker.js': workerSource } });
 

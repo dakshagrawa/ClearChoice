@@ -6,7 +6,7 @@ const connect = event(), messages = event(), updated = event(), activated = even
 const state: Record<string, unknown> = {}, session: Record<string, unknown> = {};
 const acceptedBetaTelemetry = () => ({
  version: 1,
- build: '1.1.1-beta.5',
+ build: '1.1.1-beta.6',
  accepted: true,
  acceptedAt: '2026-12-30T05:00:00.000Z',
  installId: '123e4567-e89b-42d3-a456-426614174000',
@@ -547,7 +547,7 @@ it.each([0,1,2,3])('v2 category real producer and source action file/%i', async 
 
 it.each([
  ['missing', undefined],
- ['declined', { version: 1, build: '1.1.1-beta.5', accepted: false, installId: '123e4567-e89b-42d3-a456-426614174000' }],
+ ['declined', { version: 1, build: '1.1.1-beta.6', accepted: false, installId: '123e4567-e89b-42d3-a456-426614174000' }],
  ['wrong-build', { version: 1, build: '1.1.1-beta.4', accepted: true, acceptedAt: '2026-12-20T00:00:00.000Z', installId: '123e4567-e89b-42d3-a456-426614174000' }],
  ['corrupt', { bad: true }],
 ])('beta.5: FILE_PREPARE fails closed with zero fetch when consent is %s', async (_label, consent) => {

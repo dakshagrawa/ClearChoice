@@ -4,7 +4,7 @@ import { buildFeedbackUrl, parseFeedbackClientInfo } from './feedback-link';
 
 it('builds a feedback URL containing only allowlisted non-sensitive params', () => {
   const built = buildFeedbackUrl({
-    version: '1.1.1-beta.5',
+    version: '1.1.1-beta.6',
     os: 'Linux',
     chrome: '136',
     reviewCount: 4,
@@ -24,7 +24,7 @@ it('builds a feedback URL containing only allowlisted non-sensitive params', () 
     'v',
   ]);
   expect(Object.fromEntries(parsed.searchParams.entries())).toEqual({
-    v: '1.1.1-beta.5',
+    v: '1.1.1-beta.6',
     os: 'Linux',
     chrome: '136',
     reviewCount: '4',

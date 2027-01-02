@@ -52,7 +52,7 @@ afterEach(() => {
 
 it('exports isolated beta telemetry configuration constants', () => {
   expect(BETA_TELEMETRY_ENABLED).toBe(true);
-  expect(BETA_BUILD_ID).toBe('1.1.1-beta.5');
+  expect(BETA_BUILD_ID).toBe('1.1.1-beta.6');
   expect(BETA_SERVICE_ORIGIN).toBe('https://clearchoice-beta-service.daksh07.workers.dev');
   expect(BETA_TELEMETRY_URL).toBe('https://clearchoice-beta-service.daksh07.workers.dev/api/telemetry');
   expect(BETA_FEEDBACK_URL).toBe('https://clearchoice-beta-service.daksh07.workers.dev/feedback');

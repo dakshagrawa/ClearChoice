@@ -19,7 +19,7 @@ const state: Record<string, unknown> = {};
 const sessionState: Record<string, unknown> = {};
 const acceptedBetaTelemetry = () => ({
   version: 1,
-  build: '1.1.1-beta.5',
+  build: '1.1.1-beta.6',
   accepted: true,
   acceptedAt: '2026-12-30T05:00:00.000Z',
   installId: '123e4567-e89b-42d3-a456-426614174000',
@@ -2690,9 +2690,9 @@ it('beta.4: passive popup keepalive port rejects spoofed senders and makes zero 
 
 it.each([
   ['missing', undefined],
-  ['declined', { version: 1, build: '1.1.1-beta.5', accepted: false, installId: '123e4567-e89b-42d3-a456-426614174000' }],
+  ['declined', { version: 1, build: '1.1.1-beta.6', accepted: false, installId: '123e4567-e89b-42d3-a456-426614174000' }],
   ['wrong-build', { version: 1, build: '1.1.1-beta.4', accepted: true, acceptedAt: '2026-12-20T00:00:00.000Z', installId: '123e4567-e89b-42d3-a456-426614174000' }],
-  ['corrupt', { version: 1, build: '1.1.1-beta.5', accepted: true, installId: 'not-a-uuid' }],
+  ['corrupt', { version: 1, build: '1.1.1-beta.6', accepted: true, installId: 'not-a-uuid' }],
 ])('beta.5: fails closed on manual, auto, and site-enable scans with zero fetch when consent is %s', async (_label, consent) => {
   if (consent !== undefined) state.betaTelemetry = consent;
   state.grantState = {
@@ -2759,7 +2759,7 @@ it('beta.5: restricts onboardingSender strictly to CONSENT_GET and CONSENT_ACCEP
       ok: true,
       enabled: true,
       accepted: false,
-      build: '1.1.1-beta.5',
+      build: '1.1.1-beta.6',
     });
   }
 
@@ -2794,13 +2794,13 @@ it('beta.5: restricts onboardingSender strictly to CONSENT_GET and CONSENT_ACCEP
   expect(await dispatch({ type: 'CLEARCHOICE_BETA_CONSENT_ACCEPT', version: 1 }, onboarding)).toEqual({
     ok: true,
     accepted: true,
-    build: '1.1.1-beta.5',
+    build: '1.1.1-beta.6',
   });
   expect(await dispatch({ type: 'CLEARCHOICE_BETA_CONSENT_GET', version: 1 }, onboarding)).toEqual({
     ok: true,
     enabled: true,
     accepted: true,
-    build: '1.1.1-beta.5',
+    build: '1.1.1-beta.6',
   });
   await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
   const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
@@ -2808,7 +2808,7 @@ it('beta.5: restricts onboardingSender strictly to CONSENT_GET and CONSENT_ACCEP
   expect(init.credentials).toBe('omit');
   expect(JSON.parse(String(init.body))).toMatchObject({
     version: 1,
-    build: '1.1.1-beta.5',
+    build: '1.1.1-beta.6',
     eventType: 'install_consent_accepted',
   });
 

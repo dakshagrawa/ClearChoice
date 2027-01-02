@@ -208,7 +208,7 @@ it('makes zero fetch calls when BETA_TELEMETRY_ENABLED is false', async () => {
   installStorage({ [BETA_TELEMETRY_STORAGE_KEY]: acceptedConsent() });
   vi.doMock('../shared/beta-telemetry-config', () => ({
     BETA_TELEMETRY_ENABLED: false,
-    BETA_BUILD_ID: '1.1.1-beta.5',
+    BETA_BUILD_ID: '1.1.1-beta.6',
     BETA_SERVICE_ORIGIN: 'https://clearchoice-beta-service.daksh07.workers.dev',
     BETA_TELEMETRY_URL: 'https://clearchoice-beta-service.daksh07.workers.dev/api/telemetry',
     BETA_FEEDBACK_URL: 'https://clearchoice-beta-service.daksh07.workers.dev/feedback',

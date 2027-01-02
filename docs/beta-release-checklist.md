@@ -1,6 +1,6 @@
-# ClearChoice 1.1.1-beta.5 internal tester checklist
+# ClearChoice 1.1.1-beta.6 internal tester checklist
 
-This is the unreleased `1.1.1-beta.5` internal tester candidate, not release-ready or published. Chrome numeric version is `1.1.1`, strictly beyond prior `1.0.0`, `1.1.0` (`1.1.0-tester.5`), and `1.1.1-beta.4`. Notices are advisory-only; false positives and false negatives remain possible. Human Linux Chromium and ChromeOS acceptance remain PENDING.
+This is the unreleased `1.1.1-beta.6` internal tester candidate, not release-ready or published. Chrome numeric version is `1.1.1`, strictly beyond prior `1.0.0`, `1.1.0` (`1.1.0-tester.5`), and `1.1.1-beta.4`. Notices are advisory-only; false positives and false negatives remain possible. Human Linux Chromium and ChromeOS acceptance remain PENDING.
 
 Manual **Analyze** uses temporary `activeTab` access and needs no automatic-scanning opt-in. Required permissions remain exactly `activeTab`, `scripting`, and `storage`; mandatory `host_permissions` is empty. Optional host declarations are exactly `http://*/*` and `https://*/*`; there are no static content scripts or new named permissions. Technical HTTP(S) eligibility does not authorize real purchases, accounts, or live-merchant testing: automated and tester checks remain mock-only.
 
@@ -31,7 +31,7 @@ Global Off, future-site automatic opt-in, and exclusions are implemented; they a
 - [ ] Verify ChromeOS separately; Linux automation is not ChromeOS evidence
 - [ ] Obtain separate publication approval; no release or store submission is authorized here
 
-The derived future archive name is `ClearChoice-v1.1.1-beta.5-unpacked.zip`. This document does not establish that it exists or passed verification.
+The derived future archive name is `ClearChoice-v1.1.1-beta.6-unpacked.zip`. This document does not establish that it exists or passed verification.
 
 ## Historical baseline, not current instructions
 

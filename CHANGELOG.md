@@ -1,3 +1,12 @@
+# 1.1.1-beta.6 (unreleased internal tester candidate)
+
+- UI/UX revamp aligned with the approved Warm Alabaster + Obsidian Ink (Light) and specular-lit Lens Dark design system (`#16`): self-hosted variable `Instrument Sans` (offline WOFF2, zero CDNs), Apple top-lit tactile buttons, concentric rounded corners, strict `392×532` popup frame eliminating Linux/Crostini resize & zoomed-shield glitches (QA `#1`, `#8`), compact Margin-style Review checklist rows (QA `#7`), plain-English Saved subscription form with Currency dropdown & Billing cycle (QA `#9`), concise copy & `"Allow access to file URLs"` hint on restricted pages (QA `#10`, `#11`), and unobtrusive header Feedback trigger (QA `#14`).
+- Top-right frosted Checkout overlay & local-file card clear of bottom-right CTAs, zero duplicate title+summary lines (QA `#5`), and direct 1-click `Show` button per row with mineral cobalt highlight rings.
+- Single-screen zero-scroll Onboarding telemetry ledger preserving full anonymous crash/usage disclosure.
+- Runtime fixes (`#17`): sub-pixel fractional-DPI rounding slack (`1 / devicePixelRatio`) in `observeChoiceSize()` + `210px` fixture choice ratio (QA `#4`), and `FILE_CARD_ALIVE_PORT` keep-alive port removing local-file cards automatically when access is revoked or extension reloads (QA `#12`).
+- Companion service revamp on `beta/v1.1.1-beta.6` (`#18`): redesigned CSP-nonced feedback page with drag/drop + `Ctrl+V` paste screenshots, plus WebCrypto RS256 GitHub App bot auth (`clearchoice-feedback[bot]`) and `[Tester Feedback]` issue formatting with collapsible YAML diagnostics.
+- Release status: human Linux Chromium and ChromeOS acceptance remain **PENDING**; not release-ready or published.
+
 # 1.1.1-beta.5 (unreleased internal tester candidate)
 
 - Closed `#533` via structured-only summaries (`src/core/structured-summary.ts`): findings store fixed-template summaries with at most one strictly validated numeric/date cue and zero verbatim page text; **Show on page** highlights the live source element.

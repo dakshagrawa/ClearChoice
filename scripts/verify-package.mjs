@@ -7,7 +7,7 @@ const requiredCommands = { _execute_action: { suggested_key: { default: 'Ctrl+Sh
 const secretManifestKeys = new Set(['api_key', 'apiKey', 'token', 'secret', 'password']);
 const executableManifestKeys = new Set(['service_worker', 'js']);
 const runtimeAssetExtension = /\.(?:css|html|js|mjs|cjs|json)$/i;
-const scopedTelemetryVersion = '1.1.1-beta.5';
+const scopedTelemetryVersion = '1.1.1-beta.6';
 const scopedTelemetryUrl = 'https://clearchoice-beta-service.daksh07.workers.dev/api/telemetry';
 const allowedWorkerUrls = new Set([
   scopedTelemetryUrl,
