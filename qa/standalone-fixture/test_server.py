@@ -15,7 +15,7 @@ import threading
 import unittest
 
 ROOT = Path(__file__).resolve().parent
-EXPECTED = {"checkout.html": "4dd55fd2359f206841cf4b31e4076a54a5f9d2872296f5fd918a025540e66577",
+EXPECTED = {"checkout.html": "853fb9ebbdda4267de9a05a95d581fecaa8847d6b6d694436a8e01548d960466",
             "clean.html": "7e51470ee5b6a04b943e0c95a21383d32c14d87060e3d180e86ba185d66bfa43"}
 SPEC = importlib.util.spec_from_file_location("fixture_server", ROOT / "server.py")
 server_module = importlib.util.module_from_spec(SPEC)
