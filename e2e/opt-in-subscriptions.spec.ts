@@ -181,7 +181,7 @@ test('pre-granted reserved mock setup: native production opt-in, quiet zero, exp
     await popup.click('[data-subscription-action="cancel"]');
     expect((await runtime.storage()).subscriptions ?? []).toEqual([]);
     await openReviewTab(popup);
-    await popup.click('[data-review-id] summary');
+    await popup.evaluate(`document.querySelector('[data-review-id] details').open = true`);
     await popup.click('[data-action="review-as-subscription"]');
     for(const [name,value] of Object.entries({merchant:'Fake local membership',amount:'12.00',currency:'USD',cadence:'monthly'})) await popup.fill(name,value);
     await popup.click('[data-subscription-editor] [type="submit"]');

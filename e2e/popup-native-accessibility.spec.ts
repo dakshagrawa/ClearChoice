@@ -330,6 +330,7 @@ for (const theme of ['light', 'dark'] as const) {
       expect(await popup.evaluate(`document.querySelector('nav[aria-label="Review history pages"]').hidden`), 'Retained history restores pagination').toBe(false);
       await audit(popup, theme, 'review-tab');
       await keyboardReview(popup, theme, 'review-tab');
+      await popup.click('[data-review-id] summary');
       await popup.click('[data-action="review-as-subscription"]');
       await auditLayout(popup, `${theme}-review-editor`, true);
       await attachNativeScreenshot(popup, theme, 'review-editor');
